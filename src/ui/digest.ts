@@ -872,15 +872,25 @@ function render() {
       !selectedAuthor ||
       postById.get(item.id)?.handle.toLowerCase() === selectedAuthor,
   );
-  // Top 20 view: the editor's picks in its order, ignoring display filters
-  // (the picks were chosen from the view at the time they were made).
+  // Top 20 view: the editor's picks in its order. Other display filters are
+  // ignored (the picks were chosen from the view at the time they were made),
+  // but the time period still applies, so picks age out like every post.
   const itemById = new Map((digest?.items ?? []).map((i) => [i.id, i]));
   const pickById = new Map(topPicks?.picks.map((p) => [p.id, p]) ?? []);
   const topActive = topView && !!topPicks;
+  const inPeriod = (id: string) => {
+    const post = postById.get(id);
+    return !!post && inDateRange(post.publishedAt, from, to);
+  };
+  const outOfPeriod = topPicks
+    ? topPicks.picks.filter(
+        (pick) => postById.has(pick.id) && !inPeriod(pick.id),
+      ).length
+    : 0;
   const listItems = topActive
     ? topPicks!.picks.flatMap((pick) => {
         const item = itemById.get(pick.id);
-        return item && postById.has(pick.id) ? [item] : [];
+        return item && inPeriod(pick.id) ? [item] : [];
       })
     : items;
   allViewButton.setAttribute("aria-pressed", String(!topActive));
@@ -895,6 +905,8 @@ function render() {
       ? `The AI editor was unavailable (${topPicks.fallback}), so these are the highest-scored posts, without grouping or reasons. Pick again to retry.`
       : `Chosen by AI from ${topPicks.considered} posts on ${new Date(topPicks.createdAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}. The reasons are AI-written; the post text below each is the original.`
     : "";
+  if (topPicks && outOfPeriod)
+    topNote.textContent += ` ${outOfPeriod} pick${outOfPeriod === 1 ? " is" : "s are"} hidden because ${outOfPeriod === 1 ? "it was" : "they were"} published outside the selected time period; pick again to choose from this period.`;
   const view = JSON.stringify([
     scope,
     filter,

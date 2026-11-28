@@ -2966,4 +2966,44 @@ test("pregranted Claude picks a personal top 20 with reasons and folded similar 
     "100",
   );
   await expect(digest.locator(".top-why")).toHaveCount(0);
+
+  // Picks age out with the time period like every other post.
+  await digest.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((res, rej) => {
+      const r = indexedDB.open("x-feed-digest", 1);
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => rej(r.error);
+    });
+    const store = db.transaction("posts", "readwrite").objectStore("posts");
+    const post = await new Promise<{ publishedAt: number }>((res) => {
+      const r = store.get("100");
+      r.onsuccess = () => res(r.result);
+    });
+    post.publishedAt = Date.now() - 3 * 86400000;
+    store.put(post);
+    await new Promise((res) => (store.transaction.oncomplete = res));
+  });
+  await digest.reload();
+  await expect(digest.getByLabel("When", { exact: true })).toHaveValue("1");
+  await expect(digest.locator("article.card")).toHaveCount(3);
+  await expect(digest.locator('article.card[data-post-id="100"]')).toHaveCount(
+    0,
+  );
+  await expect(digest.locator(".top-note")).toContainText(
+    "1 pick is hidden because it was published outside the selected time period",
+  );
+  await digest.getByLabel("When", { exact: true }).selectOption("all");
+  await expect(digest.locator("article.card")).toHaveCount(4);
+
+  // A new scan drops the previous top 20 until the reader picks again.
+  const meta = async () =>
+    ((await stores(digest)).meta as { id: string }[]).map((m) => m.id);
+  expect(await meta()).toContain("topPicks");
+  await digest.evaluate(() => chrome.runtime.sendMessage({ op: "start" }));
+  await expect.poll(meta).not.toContain("topPicks");
+  await digest.reload();
+  await expect(
+    digest.getByRole("button", { name: "Top 20", exact: true }),
+  ).toBeDisabled();
+  await expect(digest.locator(".top-why")).toHaveCount(0);
 });

@@ -210,6 +210,9 @@ async function start(screen?: Area) {
     tx.objectStore("runs").put(r);
     tx.objectStore("meta").put({ id: "current", runId: r.id });
     tx.objectStore("meta").put({ id: "lastScan", runId: r.id });
+    // The top 20 was chosen from the previous collection; a new scan starts
+    // without one until the reader picks again.
+    tx.objectStore("meta").delete("topPicks");
   });
   await watchRun();
   try {

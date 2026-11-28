@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The Top 20 view now follows the When filter: picks published outside the selected period are hidden, and the note says how many, instead of older picks lingering after they leave the last 24 hours.
+
+- Starting a new scan clears the previous top 20, so the digest goes back to the full list until you pick again from the new collection.
+
 - Top 20 favours posts that link to something to read and disfavours video: +6 for a link to an external page or document (including PDFs), −8 for a video (a playing video in the post, a video site such as YouTube, Vimeo or TikTok, an X video link or a video file). The editor sees each post's link type and is asked to prefer documents and avoid videos between posts of similar value. Scans now record whether a post plays a video; older posts need a new scan for that.
 
 - With What I care about left empty, Pick my top 20 now looks for the most interesting posts rather than only the most explanatory: half the shortlist comes from insight scores and half from unusual attention (views far beyond the author's followers, or likes high in the collection), and the editor is asked for important news, surprising facts, original ideas, strong arguments and the occasional genuinely funny post.

@@ -401,9 +401,18 @@ let selectedAuthor = "";
 let favorites = readFavorites(
   (await chrome.storage.local.get("digestFavorites")).digestFavorites,
 );
+// The order uses the favourites as they were when the view last changed, so
+// starring an author does not yank posts or authors away from under the
+// pointer. New favourites move to the top on the next view change or reload.
+let orderedFavorites: string[] = [];
 let favoritesWrite = Promise.resolve();
 const toggleAuthorFavorite = (handle: string) => {
   favorites = toggleFavorite(favorites, handle);
+  notice(
+    favorites.includes(handle.toLowerCase())
+      ? `@${handle} is a favourite. Their posts move to the top next time you change the view or reload.`
+      : `@${handle} is no longer a favourite. Their posts go back in place next time you change the view or reload.`,
+  );
   const snapshot = [...favorites];
   favoritesWrite = favoritesWrite
     .then(() => chrome.storage.local.set({ digestFavorites: snapshot }))
@@ -903,55 +912,7 @@ function render() {
       });
     else selectedAuthor = "";
   }
-  const handleOf = (item: Ranked) => postById.get(item.id)?.handle;
-  const items = favoritesFirst(
-    matchingItems.filter(
-      (item) =>
-        !selectedAuthor ||
-        postById.get(item.id)?.handle.toLowerCase() === selectedAuthor,
-    ),
-    handleOf,
-    favorites,
-  );
-  // Top 20 view: the editor's picks in its order. Other display filters are
-  // ignored (the picks were chosen from the view at the time they were made),
-  // but the time period still applies, so picks age out like every post.
-  const itemById = new Map((digest?.items ?? []).map((i) => [i.id, i]));
-  const pickById = new Map(topPicks?.picks.map((p) => [p.id, p]) ?? []);
   const topActive = topView && !!topPicks;
-  const inPeriod = (id: string) => {
-    const post = postById.get(id);
-    return !!post && inDateRange(post.publishedAt, from, to);
-  };
-  const outOfPeriod = topPicks
-    ? topPicks.picks.filter(
-        (pick) => postById.has(pick.id) && !inPeriod(pick.id),
-      ).length
-    : 0;
-  const listItems = topActive
-    ? favoritesFirst(
-        topPicks!.picks.flatMap((pick) => {
-          const item = itemById.get(pick.id);
-          return item && inPeriod(pick.id) ? [item] : [];
-        }),
-        handleOf,
-        favorites,
-      )
-    : items;
-  allViewButton.setAttribute("aria-pressed", String(!topActive));
-  topViewButton.setAttribute("aria-pressed", String(topActive));
-  topViewButton.disabled = !topPicks;
-  topViewButton.title = topPicks
-    ? ""
-    : "Use Pick my top 20 to choose the posts most worth your time.";
-  topNote.hidden = !topActive;
-  topNote.textContent = topPicks
-    ? topPicks.fallback
-      ? `The AI editor was unavailable (${topPicks.fallback}), so these are the highest-scored posts, without grouping or reasons. Pick again to retry.`
-      : `Chosen by AI from ${topPicks.considered} posts on ${new Date(topPicks.createdAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}. The reasons are AI-written; the post text below each is the original.`
-    : "";
-  if (topPicks && outOfPeriod)
-    topNote.textContent += ` ${outOfPeriod} pick${outOfPeriod === 1 ? " is" : "s are"} hidden because ${outOfPeriod === 1 ? "it was" : "they were"} published outside the selected time period; pick again to choose from this period.`;
   const view = JSON.stringify([
     scope,
     filter,
@@ -970,8 +931,59 @@ function render() {
     selectedAuthor,
     topActive,
   ]);
-  if (view !== pageView) cardPage = 0;
+  if (view !== pageView) {
+    cardPage = 0;
+    orderedFavorites = [...favorites];
+  }
   pageView = view;
+  const handleOf = (item: Ranked) => postById.get(item.id)?.handle;
+  const items = favoritesFirst(
+    matchingItems.filter(
+      (item) =>
+        !selectedAuthor ||
+        postById.get(item.id)?.handle.toLowerCase() === selectedAuthor,
+    ),
+    handleOf,
+    orderedFavorites,
+  );
+  // Top 20 view: the editor's picks in its order. Other display filters are
+  // ignored (the picks were chosen from the view at the time they were made),
+  // but the time period still applies, so picks age out like every post.
+  const itemById = new Map((digest?.items ?? []).map((i) => [i.id, i]));
+  const pickById = new Map(topPicks?.picks.map((p) => [p.id, p]) ?? []);
+  const inPeriod = (id: string) => {
+    const post = postById.get(id);
+    return !!post && inDateRange(post.publishedAt, from, to);
+  };
+  const outOfPeriod = topPicks
+    ? topPicks.picks.filter(
+        (pick) => postById.has(pick.id) && !inPeriod(pick.id),
+      ).length
+    : 0;
+  const listItems = topActive
+    ? favoritesFirst(
+        topPicks!.picks.flatMap((pick) => {
+          const item = itemById.get(pick.id);
+          return item && inPeriod(pick.id) ? [item] : [];
+        }),
+        handleOf,
+        orderedFavorites,
+      )
+    : items;
+  allViewButton.setAttribute("aria-pressed", String(!topActive));
+  topViewButton.setAttribute("aria-pressed", String(topActive));
+  topViewButton.disabled = !topPicks;
+  topViewButton.title = topPicks
+    ? ""
+    : "Use Pick my top 20 to choose the posts most worth your time.";
+  topNote.hidden = !topActive;
+  topNote.textContent = topPicks
+    ? topPicks.fallback
+      ? `The AI editor was unavailable (${topPicks.fallback}), so these are the highest-scored posts, without grouping or reasons. Pick again to retry.`
+      : `Chosen by AI from ${topPicks.considered} posts on ${new Date(topPicks.createdAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}. The reasons are AI-written; the post text below each is the original.`
+    : "";
+  if (topPicks && outOfPeriod)
+    topNote.textContent += ` ${outOfPeriod} pick${outOfPeriod === 1 ? " is" : "s are"} hidden because ${outOfPeriod === 1 ? "it was" : "they were"} published outside the selected time period; pick again to choose from this period.`;
   cardPage = Math.min(
     cardPage,
     Math.max(0, Math.ceil(listItems.length / PAGE_SIZE) - 1),
@@ -1016,10 +1028,13 @@ function render() {
   };
   authorButton("", `All authors (${matchingItems.length})`);
   const search = authorSearch.value.trim().toLowerCase();
+  // Never hide an author whose star was just toggled.
+  const keepShown = (id: string) =>
+    favorites.includes(id) || orderedFavorites.includes(id);
   const singleCount = [...authors].filter(
-    ([id, author]) => author.count === 1 && !favorites.includes(id),
+    ([id, author]) => author.count === 1 && !keepShown(id),
   ).length;
-  const isFavorite = (id: string) => favorites.includes(id);
+  const isFavorite = (id: string) => orderedFavorites.includes(id);
   for (const [id, author] of [...authors].sort(
     (a, b) =>
       Number(isFavorite(b[0])) - Number(isFavorite(a[0])) ||
@@ -1036,7 +1051,7 @@ function render() {
       !showSingleAuthors &&
       author.count === 1 &&
       id !== selectedAuthor &&
-      !isFavorite(id)
+      !keepShown(id)
     )
       continue;
     authorButton(id, `${author.name} · @${author.handle} (${author.count})`);

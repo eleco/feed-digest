@@ -1096,7 +1096,9 @@ test("digest sorting combines with feed filters and remembers the selected order
     .locator('[data-post-id="200"]')
     .getByRole("button", { name: /^Add Second Author to favourite authors/ })
     .click();
-  expect(await order()).toEqual(["200", "300", "100"]);
+  await expect(page.locator("#notice")).toContainText("@second is a favourite");
+  // Starring leaves posts in place; they move on the next view change.
+  expect(await order()).toEqual(["300", "200", "100"]);
   await expect(
     page
       .getByRole("region", { name: "Authors", exact: true })
@@ -1122,6 +1124,9 @@ test("digest sorting combines with feed filters and remembers the selected order
       name: "Remove Second Author from favourite authors",
     })
     .click();
+  expect(await order()).toEqual(["200", "300", "100"]);
+  await page.getByLabel("Sort posts").selectOption("likes");
+  await page.getByLabel("Sort posts").selectOption("insight");
   expect(await order()).toEqual(["300", "200", "100"]);
   await page.getByLabel("Only pinned posts", { exact: true }).check();
   expect(await order()).toEqual(["300"]);

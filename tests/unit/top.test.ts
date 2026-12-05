@@ -12,6 +12,7 @@ import {
 import { makePrompt, validateOutput } from "../../src/ranking/prompt";
 import { defaults, type Ranked } from "../../src/shared/types";
 import { post } from "../fixtures/data";
+import { learnTaste } from "../../src/shared/taste";
 
 const ai = (id: string, score: number, relevance?: number): Ranked => ({
   id,
@@ -264,7 +265,7 @@ describe("documents and videos", () => {
   });
   it("nudges documents up and videos down", () => {
     const value = (p: ReturnType<typeof post>) =>
-      pickValue(p, ai(p.id, 50), defaults, new Set(), new Set());
+      pickValue(p, ai(p.id, 50), defaults);
     expect(value(post("1"))).toBe(50);
     expect(value(withLinks("https://example.com/report"))).toBe(56);
     expect(value(withLinks("https://youtu.be/abc"))).toBe(42);
@@ -284,5 +285,51 @@ describe("documents and videos", () => {
     );
     expect(prompt).toContain('"links":"document"');
     expect(prompt).toContain('slightly prefer "document"');
+  });
+});
+
+describe("learned taste", () => {
+  it("lifts liked authors and topics on the shortlist and tells the editor", () => {
+    const posts = [
+      post("1", { handle: "plain" }),
+      post("2", { handle: "plain" }),
+      post("3", { handle: "fan-favourite" }),
+    ];
+    const results = [
+      ai("1", 60),
+      { ...ai("2", 56), sectors: ["science" as const] },
+      ai("3", 54),
+    ];
+    const taste = learnTaste({
+      favorites: ["fan-favourite"],
+      opens: Array.from({ length: 9 }, (_, i) => ({
+        postId: "o" + i,
+        handle: "someone",
+        sectors: ["science" as const],
+        at: Date.now(),
+      })),
+    });
+    // 3: 54 + 8 for a favourite author; 2: 56 + ~4.6 for a liked topic; 1: 60.
+    expect(
+      shortlist(posts, results, [], defaults, undefined, taste).map(
+        (c) => c.post.id,
+      ),
+    ).toEqual(["3", "2", "1"]);
+    expect(
+      shortlist(posts, results, [], defaults).map((c) => c.post.id),
+    ).toEqual(["1", "2", "3"]);
+    const prompt = makeEditorPrompt(
+      shortlist(posts, results, [], defaults, undefined, taste),
+      defaults,
+      { useful: [], notUseful: [] },
+      Date.now(),
+      taste,
+    );
+    expect(prompt).toContain(
+      '"learnedTaste":{"likedAuthors":["@someone","@fan-favourite"],"likedTopics":["Science"]}',
+    );
+    expect(
+      makeEditorPrompt([], defaults, { useful: [], notUseful: [] }),
+    ).not.toContain('"learnedTaste":');
   });
 });

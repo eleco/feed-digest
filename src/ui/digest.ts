@@ -53,10 +53,14 @@ import {
   get,
   lastScan,
   latestScanOf,
+  markSeen,
+  recordOpen,
   savedCollection,
+  seenPosts,
   setPinned,
   transaction,
 } from "../storage/db";
+import { SEEN_DWELL_MS } from "../shared/seen";
 import {
   active,
   defaults,
@@ -64,6 +68,7 @@ import {
   type Feedback,
   type Post,
   type Ranked,
+  canonical,
   type Run,
   type TopPicks,
 } from "../shared/types";
@@ -401,6 +406,68 @@ let selectedAuthor = "";
 let favorites = readFavorites(
   (await chrome.storage.local.get("digestFavorites")).digestFavorites,
 );
+// New since your last visit. Seen posts dim in place and leave the New view
+// only when the view changes or the page reloads, like favourites below.
+let seen = new Map<string, number>();
+let seenLoaded = false;
+let hiddenSeen = new Set<string>();
+let showNew =
+  (await chrome.storage.local.get("digestShowNew")).digestShowNew !== false;
+let seenWrite = Promise.resolve();
+const pendingSeen = new Set<string>();
+function noteSeen(ids: string[]) {
+  const fresh = ids.filter((id) => !seen.has(id));
+  if (!fresh.length) return;
+  const at = Date.now();
+  for (const id of fresh) {
+    seen.set(id, at);
+    pendingSeen.add(id);
+    cards
+      .querySelector<HTMLElement>(`article[data-post-id="${id}"]`)
+      ?.classList.add("is-seen");
+  }
+  updateNewCount();
+  // Save at once: the reader may close or reload the tab at any moment.
+  void flushSeen();
+}
+function flushSeen() {
+  const ids = [...pendingSeen];
+  pendingSeen.clear();
+  if (!ids.length) return seenWrite;
+  seenWrite = seenWrite
+    .then(() => markSeen(ids))
+    .catch(() => notice("Could not save which posts you have seen."));
+  return seenWrite;
+}
+// A card is seen once it has been mostly on screen for a moment.
+const seenTimers = new Map<Element, ReturnType<typeof setTimeout>>();
+const seenObserver = new IntersectionObserver(
+  (entries) => {
+    for (const entry of entries) {
+      const timer = seenTimers.get(entry.target);
+      if (entry.isIntersecting && entry.intersectionRatio >= 0.6) {
+        if (timer !== undefined) continue;
+        seenTimers.set(
+          entry.target,
+          setTimeout(() => {
+            seenTimers.delete(entry.target);
+            const id = (entry.target as HTMLElement).dataset.postId;
+            if (id) noteSeen([id]);
+          }, SEEN_DWELL_MS),
+        );
+      } else if (timer !== undefined) {
+        clearTimeout(timer);
+        seenTimers.delete(entry.target);
+      }
+    }
+  },
+  { threshold: [0, 0.6] },
+);
+function stopSeenTracking() {
+  seenObserver.disconnect();
+  for (const timer of seenTimers.values()) clearTimeout(timer);
+  seenTimers.clear();
+}
 // The order uses the favourites as they were when the view last changed, so
 // starring an author does not yank posts or authors away from under the
 // pointer. New favourites move to the top on the next view change or reload.
@@ -595,9 +662,39 @@ const allViewButton = button("Full list", () => setView(false));
 const topViewButton = button("Top 20", () => setView(true));
 viewToggle.append(allViewButton, topViewButton);
 const topNote = el("p", undefined, "muted top-note");
+const readToggle = el("div", undefined, "view-toggle read-toggle");
+readToggle.setAttribute("role", "group");
+readToggle.setAttribute("aria-label", "Seen posts");
+const setShowNew = (value: boolean) => {
+  showNew = value;
+  void chrome.storage.local.set({ digestShowNew: value }).catch(() => {});
+  render();
+};
+const newButton = button("New", () => setShowNew(true));
+const everyButton = button("All", () => setShowNew(false));
+newButton.title = "Only posts you have not seen yet";
+everyButton.title = "Every post, including ones you have seen";
+// Unseen posts in the current list, kept current as cards are seen.
+let unseenIds: string[] = [];
+function updateNewCount() {
+  const count = unseenIds.filter((id) => !seen.has(id)).length;
+  newButton.textContent = `New (${count})`;
+  markAllSeen.disabled = count === 0;
+}
+const markAllSeen = button("Mark all as seen", async () => {
+  noteSeen(unseenIds);
+  await flushSeen();
+  hiddenSeen = new Set(seen.keys());
+  render();
+  notice("All posts in this view are marked as seen.");
+});
+markAllSeen.className = "mark-seen";
+readToggle.append(newButton, everyButton);
 feedHeading.append(
   el("h1", "Your digest"),
   visibleCount,
+  readToggle,
+  markAllSeen,
   viewToggle,
   pickTop,
   topNote,
@@ -710,6 +807,36 @@ let filter = "all",
   posts: Post[] = [];
 let postFeedback: Feedback[] = [];
 let postById = new Map<string, Post>();
+let rankedById = new Map<string, Ranked>();
+// Anything done with a card means it was seen; opened links also teach the
+// ranking what the reader likes (see Settings → Learned from your reading).
+function cardAction(event: MouseEvent) {
+  const target = event.target as Element | null;
+  const control = target?.closest("a, button");
+  const card = control?.closest<HTMLElement>("article[data-post-id]");
+  if (!control || !card?.dataset.postId) return;
+  noteSeen([card.dataset.postId]);
+  if (
+    control.tagName !== "A" ||
+    (event.type === "auxclick" && event.button !== 1)
+  )
+    return;
+  // "Open on X" under a similar post opens that post, not the card's.
+  const href = (control as HTMLAnchorElement).href;
+  const other = canonical(href);
+  const postId =
+    other && postById.has(other.id) ? other.id : card.dataset.postId;
+  const post = postById.get(postId);
+  if (!post) return;
+  void recordOpen({
+    postId,
+    handle: post.handle,
+    sectors: rankedById.get(postId)?.sectors,
+    at: Date.now(),
+  }).catch(() => {});
+}
+cards.addEventListener("click", cardAction);
+cards.addEventListener("auxclick", cardAction);
 // AI analysis runs are not scans; "Latest scan" always means the last feed scan.
 let latestScanId = "";
 let abort: AbortController | undefined;
@@ -930,19 +1057,23 @@ function render() {
     selectedTheme,
     selectedAuthor,
     topActive,
+    showNew,
   ]);
   if (view !== pageView) {
     cardPage = 0;
     orderedFavorites = [...favorites];
+    hiddenSeen = new Set(seen.keys());
   }
+  const unread = (item: Ranked) => !showNew || !hiddenSeen.has(item.id);
   pageView = view;
   const handleOf = (item: Ranked) => postById.get(item.id)?.handle;
+  const authorItems = matchingItems.filter(
+    (item) =>
+      !selectedAuthor ||
+      postById.get(item.id)?.handle.toLowerCase() === selectedAuthor,
+  );
   const items = favoritesFirst(
-    matchingItems.filter(
-      (item) =>
-        !selectedAuthor ||
-        postById.get(item.id)?.handle.toLowerCase() === selectedAuthor,
-    ),
+    authorItems.filter(unread),
     handleOf,
     orderedFavorites,
   );
@@ -964,7 +1095,7 @@ function render() {
     ? favoritesFirst(
         topPicks!.picks.flatMap((pick) => {
           const item = itemById.get(pick.id);
-          return item && inPeriod(pick.id) ? [item] : [];
+          return item && inPeriod(pick.id) && unread(item) ? [item] : [];
         }),
         handleOf,
         orderedFavorites,
@@ -990,6 +1121,17 @@ function render() {
   );
   const pageStart = cardPage * PAGE_SIZE;
   const pageItems = listItems.slice(pageStart, pageStart + PAGE_SIZE);
+  rankedById = itemById;
+  unseenIds = listItems
+    .filter((item) => !seen.has(item.id))
+    .map((item) => item.id);
+  newButton.setAttribute("aria-pressed", String(showNew));
+  everyButton.setAttribute("aria-pressed", String(!showNew));
+  updateNewCount();
+  // Everything in the current list, before hiding what was already seen.
+  const unfilteredCount = topActive
+    ? topPicks!.picks.filter((pick) => inPeriod(pick.id)).length
+    : authorItems.length;
   const feedbackById = new Map(
     postFeedback.map((entry) => [entry.id, entry.value]),
   );
@@ -1205,6 +1347,7 @@ function render() {
         label: document.activeElement?.textContent ?? "",
       }
     : undefined;
+  stopSeenTracking();
   cards.replaceChildren();
   recommendedAssets.hidden = !financeSelected || topActive;
   // The Top 20 view is for reading the picks; feed-wide panels wait in the full list.
@@ -1270,7 +1413,20 @@ function render() {
   visibleCount.textContent = topActive
     ? `Top ${listItems.length} for you`
     : `${items.length} of ${posts.length} posts${activeTheme ? ` · ${activeTheme.label}` : ""} · ${whenSelect.options[whenSelect.selectedIndex].text.toLowerCase().replace("…", "")}${selectedAuthor ? ` · @${authors.get(selectedAuthor)!.handle}` : ""}`;
-  if (!listItems.length) {
+  if (!listItems.length && showNew && unfilteredCount && !active(run)) {
+    const empty = el("div", undefined, "empty caught-up");
+    empty.append(
+      el("p", "✓", "stat"),
+      el("h2", "You're all caught up."),
+      el(
+        "p",
+        `You have seen all ${unfilteredCount} post${unfilteredCount === 1 ? "" : "s"} here. New posts appear after your next scan.`,
+        "muted",
+      ),
+      button(`Show all ${unfilteredCount} posts`, () => setShowNew(false)),
+    );
+    cards.append(empty);
+  } else if (!listItems.length) {
     // A scan that ends at once closes its X tab and lands here; say why
     // rather than showing an empty page with the reason in a tooltip. That
     // includes a scan that finished cleanly but kept nothing.
@@ -1324,6 +1480,8 @@ function render() {
     const p = postById.get(item.id)!;
     const card = el("article", undefined, "card");
     card.dataset.postId = p.id;
+    if (seen.has(p.id)) card.classList.add("is-seen");
+    else seenObserver.observe(card);
     const content = el("div");
     if (ranked && item.mode === "ai")
       card.append(el("div", String(index + 1).padStart(2, "0"), "rank"));
@@ -1721,6 +1879,15 @@ async function load() {
   }
   postFeedback = await all<Feedback>("feedback");
   topPicks = await get<TopPicks>("meta", "topPicks");
+  // Keep this page's newer marks that are still being written.
+  const stored = await seenPosts();
+  for (const [id, at] of seen) if (!stored.has(id)) stored.set(id, at);
+  seen = stored;
+  if (!seenLoaded) {
+    seenLoaded = true;
+    // Hide what was seen on earlier visits from the first view.
+    hiddenSeen = new Set(seen.keys());
+  }
 }
 chrome.storage.onChanged.addListener((changes) => {
   if (changes["key:jev"]) void updateJevSetup().then(() => render());

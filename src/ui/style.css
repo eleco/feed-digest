@@ -578,3 +578,16 @@ aside .panel > button {
   background: #285c48;
   color: white;
 }
+.learned-list {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 16px;
+  margin: 12px 0;
+  font-size: 14px;
+}
+.learned-list dt {
+  color: #777;
+}
+.learned-list dd {
+  margin: 0;
+}

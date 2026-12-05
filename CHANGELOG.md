@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- New since your last visit: the digest opens on **New**, which lists only posts you have not seen yet. A post counts as seen once it has been mostly on screen for a second, or when you use its buttons or links. Seen posts dim but stay where they are until you change the view or reload, then leave the New list. When everything is seen, the digest says you are all caught up and offers to show all posts. **All** shows every post as before, **Mark all as seen** clears the current list, and Pick my top 20 picks from what is new. Seen posts are remembered on this device and forgotten when the post is pruned.
+
+- The top 20 learns what you like from what you do: Useful and Not useful marks, starred authors, pinned posts and opened links build a score for each author and AI topic. It replaces the fixed +8 / −15 author nudge on the shortlist (one Useful or Not useful mark is still worth exactly that, and more signals add up to a cap; topics add up to ±6), and the AI editor receives a short list of liked and avoided authors and topics. Opened links fade over two weeks and are dropped after 30 days. Settings → Learned from your reading shows what was learned and can forget opened links.
+
 - Favourite authors: click the star next to an author's @handle on a post, or beside their name in the Authors list, and their posts appear first in the digest, in both the Full list and Top 20 views. Within favourites and everyone else, the chosen sort order still applies. Starring or unstarring leaves posts and authors where they are, so nothing jumps away under the pointer; the new order applies the next time you change the view (sort, filters, author, period) or reload. Favourites are listed first under Authors, are kept on this device and survive reloads; click the star again to remove one.
 
 - The Top 20 view now follows the When filter: picks published outside the selected period are hidden, and the note says how many, instead of older picks lingering after they leave the last 24 hours.

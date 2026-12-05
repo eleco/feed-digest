@@ -118,6 +118,12 @@ test.beforeEach(async ({}, testInfo) => {
   let worker = context.serviceWorkers()[0];
   if (!worker) worker = await context.waitForEvent("serviceworker");
   base = "chrome-extension://" + new URL(worker.url()).host;
+  // Most tests check other features and expect every post to stay listed;
+  // tests about seen posts start in the default New view.
+  if (!testInfo.title.includes("unseen"))
+    await worker.evaluate(() =>
+      chrome.storage.local.set({ digestShowNew: false }),
+    );
 });
 test.afterEach(async () => {
   await context?.close();
@@ -3044,4 +3050,139 @@ test("pregranted Claude picks a personal top 20 with reasons and folded similar 
     digest.getByRole("button", { name: "Top 20", exact: true }),
   ).toBeDisabled();
   await expect(digest.locator(".top-why")).toHaveCount(0);
+});
+
+async function seedDigest(page: Page, posts: ReturnType<typeof fixturePost>[]) {
+  const run = fixtureRun({
+    state: "completed",
+    phase: "finished",
+    postIds: posts.map((p) => p.id),
+  });
+  const digest = {
+    id: "run",
+    createdAt: Date.now(),
+    mode: "Basic ranking — no AI analysis",
+    notices: [],
+    items: posts.map((p, i) => ({
+      id: p.id,
+      score: 90 - i,
+      takeaway: p.text,
+      reason: "Synthetic selection",
+      flags: [],
+      mode: "ai",
+      sectors: ["technology"],
+    })),
+  };
+  await page.evaluate(
+    async ({ posts, run, digest }) => {
+      const db = await new Promise<IDBDatabase>((resolve) => {
+        const request = indexedDB.open("x-feed-digest", 1);
+        request.onsuccess = () => resolve(request.result);
+      });
+      const tx = db.transaction(
+        ["posts", "runs", "digests", "meta"],
+        "readwrite",
+      );
+      for (const post of posts) tx.objectStore("posts").put(post);
+      tx.objectStore("runs").put(run);
+      tx.objectStore("digests").put(digest);
+      tx.objectStore("meta").put({ id: "current", runId: run.id });
+      await new Promise<void>((resolve) => {
+        tx.oncomplete = () => resolve();
+      });
+      db.close();
+    },
+    { posts, run, digest },
+  );
+}
+
+test("unseen posts: seen cards dim in place, leave on reload, and the digest says when you are caught up", async () => {
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 1280, height: 2400 });
+  await page.goto(base + "/digest.html");
+  const three = ["100", "200", "300"].map((id) => fixturePost(id));
+  await seedDigest(page, three);
+  await page.getByLabel("When", { exact: true }).selectOption("all");
+  const cards = page.locator("article.card");
+  await expect(cards).toHaveCount(3);
+  await expect(page.getByRole("button", { name: "New (3)" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  // On screen for a moment: seen, dimmed, but still listed.
+  await expect(page.locator("article.card.is-seen")).toHaveCount(3, {
+    timeout: 5000,
+  });
+  await expect(page.getByRole("button", { name: "New (0)" })).toBeVisible();
+  await expect(cards).toHaveCount(3);
+
+  await page.reload();
+  await page.getByLabel("When", { exact: true }).selectOption("all");
+  await expect(
+    page.getByRole("heading", { name: "You're all caught up." }),
+  ).toBeVisible();
+  await expect(cards).toHaveCount(0);
+  await page.getByRole("button", { name: "Show all 3 posts" }).click();
+  await expect(cards).toHaveCount(3);
+  await expect(
+    page
+      .getByRole("group", { name: "Seen posts" })
+      .getByRole("button", { name: "All", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+
+  // A later scan brings a new post: the New view shows only that one.
+  await seedDigest(page, [...three, fixturePost("400")]);
+  await page.getByRole("button", { name: /^New/ }).click();
+  await expect(cards).toHaveCount(1);
+  await expect(cards.first()).toHaveAttribute("data-post-id", "400");
+  await page.getByRole("button", { name: "Mark all as seen" }).click();
+  await expect(
+    page.getByRole("heading", { name: "You're all caught up." }),
+  ).toBeVisible();
+  await page.reload();
+  await page.getByLabel("When", { exact: true }).selectOption("all");
+  await expect(
+    page.getByRole("heading", { name: "You're all caught up." }),
+  ).toBeVisible();
+});
+
+test("unseen posts: marks, stars and opened links teach the top 20 what you like", async () => {
+  const page = await context.newPage();
+  await page.goto(base + "/digest.html");
+  await seedDigest(page, [
+    fixturePost("100", { handle: "liked", author: "Liked Author" }),
+    fixturePost("200", { handle: "opened", author: "Opened Author" }),
+    fixturePost("300", { handle: "disliked", author: "Disliked Author" }),
+  ]);
+  await page.getByLabel("When", { exact: true }).selectOption("all");
+  await expect(page.locator("article.card")).toHaveCount(3);
+  await page
+    .locator('[data-post-id="100"]')
+    .getByRole("button", { name: "Useful", exact: true })
+    .click();
+  await page
+    .locator('[data-post-id="300"]')
+    .getByRole("button", { name: "Not useful", exact: true })
+    .click();
+  const popup = page.waitForEvent("popup");
+  await page
+    .locator('[data-post-id="200"]')
+    .getByRole("link", { name: "Open on X ↗" })
+    .click();
+  await (await popup).close();
+  await expect
+    .poll(async () =>
+      (await stores(page)).meta.map((m) => (m as { id: string }).id),
+    )
+    .toContain("opens");
+
+  const settings = await context.newPage();
+  await settings.goto(base + "/settings.html");
+  const learned = settings.locator("#learnedTaste");
+  await expect(learned).toContainText("Authors you like@liked, @opened");
+  await expect(learned).toContainText("Topics you likeTechnology");
+  await expect(learned).toContainText("Authors you avoid@disliked");
+  await learned.getByRole("button", { name: "Forget opened links" }).click();
+  await expect(learned).toContainText("Authors you like@liked");
+  await expect(learned).not.toContainText("@opened");
 });

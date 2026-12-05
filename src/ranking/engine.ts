@@ -28,6 +28,7 @@ import {
   TOP_COUNT,
   validateEditor,
 } from "./top";
+import { loadTaste } from "../storage/taste";
 interface Usage {
   id: string;
   requests: number;
@@ -506,19 +507,20 @@ async function pickTop(
 ): Promise<TopPicks | undefined> {
   const s = run.settings;
   const feedback = await all<Feedback>("feedback");
-  let candidates = shortlist(posts, results, feedback, s);
+  const taste = await loadTaste();
+  let candidates = shortlist(posts, results, feedback, s, undefined, taste);
   if (!candidates.length) {
     notices.push("Top 20 needs AI-analysed posts; none were available.");
     return undefined;
   }
   const examples = feedbackExamples(await all<Post>("posts"), feedback);
-  let prompt = makeEditorPrompt(candidates, s, examples);
+  let prompt = makeEditorPrompt(candidates, s, examples, undefined, taste);
   while (bytes(prompt) > EDITOR_PROMPT_BYTES && candidates.length > TOP_COUNT) {
     candidates = candidates.slice(
       0,
       Math.max(TOP_COUNT, candidates.length - 5),
     );
-    prompt = makeEditorPrompt(candidates, s, examples);
+    prompt = makeEditorPrompt(candidates, s, examples, undefined, taste);
   }
   const base = {
     id: "topPicks" as const,

@@ -902,3 +902,27 @@ body[data-page="digest"] .theme-controls button[aria-pressed="true"] {
 .digest-rail .author-list button.favorite-toggle:hover {
   color: #d99a00;
 }
+.feed-heading > button.mark-seen {
+  margin: 10px 10px 0 0;
+  padding: 6px 10px;
+  border: 1px solid #e2e2de;
+  border-radius: 8px;
+  background: transparent;
+  font-size: 12px;
+  vertical-align: middle;
+}
+.feed-heading > button.mark-seen:disabled {
+  opacity: 0.5;
+}
+/* Seen posts stay where they are, slightly dimmed, until the view changes. */
+.digest-feed .card.is-seen {
+  opacity: 0.62;
+  transition: opacity 0.4s ease;
+}
+.digest-feed .card.is-seen:hover,
+.digest-feed .card.is-seen:focus-within {
+  opacity: 1;
+}
+.digest-feed .caught-up button {
+  margin-top: 8px;
+}

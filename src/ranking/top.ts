@@ -6,6 +6,12 @@ import type {
   TopPick,
 } from "../shared/types";
 import { ModelOutputError } from "./prompt";
+import {
+  describeTaste,
+  learnTaste,
+  tasteBoost,
+  type Taste,
+} from "../shared/taste";
 
 export const TOP_COUNT = 20;
 export const SHORTLIST_SIZE = 60;
@@ -53,24 +59,21 @@ export function linkKind(post: Post): "video" | "document" | null {
 }
 /**
  * How strongly a scored post deserves a place on the shortlist. Relevance to
- * the reader's priorities leads when it is available; authors the reader
- * marked useful or not useful, posts read far beyond the author's following,
- * and links to documents (up) or videos (down) nudge the order.
+ * the reader's priorities leads when it is available; the reader's learned
+ * taste for the author and topic, posts read far beyond the author's
+ * following, and links to documents (up) or videos (down) nudge the order.
  */
 export function pickValue(
   post: Post,
   ranked: Ranked,
   settings: Settings,
-  preferred: Set<string>,
-  avoided: Set<string>,
+  taste: Taste = learnTaste({}),
 ) {
   let value =
     settings.priorities.trim() && ranked.relevance !== undefined
       ? 0.6 * ranked.relevance + 0.4 * ranked.score
       : ranked.score;
-  const handle = post.handle.toLowerCase();
-  if (preferred.has(handle)) value += 8;
-  if (avoided.has(handle)) value -= 15;
+  value += tasteBoost(post.handle, ranked.sectors, taste);
   if (post.views != null && post.followers && post.views >= 5 * post.followers)
     value += 5;
   const kind = linkKind(post);
@@ -117,15 +120,8 @@ export function shortlist(
   feedback: Feedback[],
   settings: Settings,
   size = SHORTLIST_SIZE,
+  taste: Taste = learnTaste({ feedback }),
 ): Candidate[] {
-  const handles = (value: Feedback["value"]) =>
-    new Set(
-      feedback
-        .filter((f) => f.value === value)
-        .map((f) => f.handle.toLowerCase()),
-    );
-  const preferred = handles("useful");
-  const avoided = handles("not-useful");
   const rejected = new Set(
     feedback.filter((f) => f.value === "not-useful").map((f) => f.id),
   );
@@ -147,7 +143,7 @@ export function shortlist(
         {
           post,
           ranked,
-          value: pickValue(post, ranked, settings, preferred, avoided),
+          value: pickValue(post, ranked, settings, taste),
         },
       ];
     })
@@ -198,10 +194,19 @@ export function makeEditorPrompt(
   settings: Settings,
   examples: { useful: string[]; notUseful: string[] },
   now = Date.now(),
+  taste?: Taste,
 ) {
   const priorities = settings.priorities.trim();
+  const learned = taste ? describeTaste(taste) : undefined;
+  const learnedTaste =
+    learned && Object.values(learned).some((list) => list.length)
+      ? Object.fromEntries(
+          Object.entries(learned).filter(([, list]) => list.length),
+        )
+      : undefined;
   const data = {
     ...(priorities ? { readerPriorities: priorities } : {}),
+    ...(learnedTaste ? { learnedTaste } : {}),
     ...(examples.useful.length ? { markedUseful: examples.useful } : {}),
     ...(examples.notUseful.length
       ? { markedNotUseful: examples.notUseful }
@@ -228,7 +233,7 @@ export function makeEditorPrompt(
 Rules:
 - Group posts about the same story, event or claim. Pick only the single most informative post of each group and list the others of that group in its "similar". Never pick two posts about the same story.
 - Prefer substance: explanation, evidence, first-hand expertise, practical methods, clearly reasoned arguments. The insight and relevance scores are guides, not the final order.
-- ${priorities ? "Serve the reader's priorities first, and leave out topics they ask to avoid." : "The reader has no particular topics; they want the most interesting posts. Choose what a curious, well-read person would most want to see today: important news worth knowing, surprising facts, original ideas, strong arguments, clear explanations and the occasional genuinely funny or clever post. Insight scores measure explanatory depth only, so a short post can still be a top pick for its news, novelty or wit. Likes and views show what others noticed; use them as a hint, never as a reason on their own."} Use the markedUseful and markedNotUseful examples, when present, as hints about their taste.
+- ${priorities ? "Serve the reader's priorities first, and leave out topics they ask to avoid." : "The reader has no particular topics; they want the most interesting posts. Choose what a curious, well-read person would most want to see today: important news worth knowing, surprising facts, original ideas, strong arguments, clear explanations and the occasional genuinely funny or clever post. Insight scores measure explanatory depth only, so a short post can still be a top pick for its news, novelty or wit. Likes and views show what others noticed; use them as a hint, never as a reason on their own."} Use the markedUseful and markedNotUseful examples, when present, as hints about their taste. "learnedTaste", when present, lists authors and topics the reader often reads, marks useful, pins or favourites, and those they reject; treat it as a hint for choosing between posts of similar value, never as a reason to drop variety.
 - Keep variety: no single topic should take more than a quarter of the picks unless the priorities call for it.
 - Skip engagement bait, bare headlines, promotions and posts that only make sense with media you cannot see.
 - "links" says what a post points to. Between posts of similar value, slightly prefer "document" (an article, page or PDF the reader can read) and slightly avoid "video" (it costs more time to consume).

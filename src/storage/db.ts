@@ -1,4 +1,6 @@
 import type { Post, Run, Digest, Feedback } from "../shared/types";
+import { readSeen, seenRecord, SEEN_ID } from "../shared/seen";
+import { addOpen, readOpens, OPENS_ID, type OpenEvent } from "../shared/taste";
 const stores = [
   "posts",
   "runs",
@@ -159,6 +161,45 @@ export async function prune(now = Date.now()) {
       tx.objectStore("cache").getAll(),
     ))
       if (c.at < now - 30 * 86400000) tx.objectStore("cache").delete(c.id);
+    if (removed.size) {
+      const seen = readSeen(await request(tx.objectStore("meta").get(SEEN_ID)));
+      if ([...removed].some((id) => seen.has(id))) {
+        for (const id of removed) seen.delete(id);
+        tx.objectStore("meta").put(seenRecord(seen));
+      }
+    }
+  });
+}
+/** Post IDs the reader has seen in the digest, with when. */
+export async function seenPosts() {
+  return readSeen(await get("meta", SEEN_ID));
+}
+export async function markSeen(ids: string[], at = Date.now()) {
+  if (!ids.length) return;
+  await transaction(["meta"], async (tx) => {
+    const seen = readSeen(await request(tx.objectStore("meta").get(SEEN_ID)));
+    for (const id of ids) if (!seen.has(id)) seen.set(id, at);
+    tx.objectStore("meta").put(seenRecord(seen));
+  });
+}
+export async function openedLinks(now = Date.now()) {
+  return readOpens(await get("meta", OPENS_ID), now);
+}
+export async function recordOpen(event: OpenEvent) {
+  await transaction(["meta"], async (tx) => {
+    const events = readOpens(
+      await request(tx.objectStore("meta").get(OPENS_ID)),
+      event.at,
+    );
+    tx.objectStore("meta").put({
+      id: OPENS_ID,
+      events: addOpen(events, event, event.at),
+    });
+  });
+}
+export async function forgetOpens() {
+  await transaction(["meta"], async (tx) => {
+    tx.objectStore("meta").delete(OPENS_ID);
   });
 }
 export async function clearDatabase() {

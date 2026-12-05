@@ -19,7 +19,9 @@ import {
   origins,
   CLAUDE_MODEL,
 } from "../ranking/providers";
-import { current, transaction } from "../storage/db";
+import { current, forgetOpens, transaction } from "../storage/db";
+import { loadTaste } from "../storage/taste";
+import { describeTaste } from "../shared/taste";
 const main = shell(
   "Make it your kind of read.",
   "Connect an AI provider to categorise posts and surface interesting reads. Adjust how much each scan collects below.",
@@ -443,6 +445,66 @@ function autosave(event: Event) {
 }
 form.addEventListener("input", autosave);
 form.addEventListener("change", autosave);
+// What the Top 20 learned from Useful / Not useful, stars, pins and opened links.
+const learned = el("section", undefined, "panel learned-taste");
+learned.id = "learnedTaste";
+const learnedBody = el("div");
+async function showLearned() {
+  const taste = await loadTaste();
+  const summary = describeTaste(taste);
+  learnedBody.replaceChildren();
+  const rows = [
+    ["Authors you like", summary.likedAuthors],
+    ["Topics you like", summary.likedTopics],
+    ["Authors you avoid", summary.avoidedAuthors],
+    ["Topics you avoid", summary.avoidedTopics],
+  ] as const;
+  if (!rows.some(([, values]) => values.length)) {
+    learnedBody.append(
+      el(
+        "p",
+        "Nothing learned yet. Mark posts Useful or Not useful, star authors, pin posts or open their links, and the top 20 will lean towards what you read.",
+        "muted",
+      ),
+    );
+    return;
+  }
+  const list = el("dl", undefined, "learned-list");
+  for (const [label, values] of rows) {
+    if (!values.length) continue;
+    list.append(el("dt", label), el("dd", values.join(", ")));
+  }
+  learnedBody.append(
+    list,
+    el(
+      "p",
+      `Learned from ${taste.signals} signal${taste.signals === 1 ? "" : "s"} on this device. Topics come from AI analysis.`,
+      "muted",
+    ),
+  );
+}
+learned.append(
+  el("h2", "Learned from your reading"),
+  el(
+    "p",
+    "Pick my top 20 leans towards authors and topics you mark Useful, star, pin or open links from, and away from those you mark Not useful. Opened links fade over two weeks. The editor gets a short summary of this list; it is sent to your AI provider with the posts.",
+    "muted",
+  ),
+  learnedBody,
+  button("Forget opened links", async () => {
+    await forgetOpens();
+    await showLearned();
+    notice(
+      "Opened links forgotten. Undo Useful, Not useful, stars and pins on the posts themselves.",
+    );
+  }),
+);
+void showLearned().catch(() =>
+  learnedBody.replaceChildren(
+    el("p", "Could not read what was learned.", "muted"),
+  ),
+);
+main.append(learned);
 const data = el("section", undefined, "panel");
 data.append(
   el("h2", "Your data, on your device."),

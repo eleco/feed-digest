@@ -1092,6 +1092,37 @@ test("digest sorting combines with feed filters and remembers the selected order
   await page.getByLabel("When", { exact: true }).selectOption("all");
   await expect(page.locator("article.card")).toHaveCount(3);
   expect(await order()).toEqual(["300", "200", "100"]);
+  await page
+    .locator('[data-post-id="200"]')
+    .getByRole("button", { name: /^Add Second Author to favourite authors/ })
+    .click();
+  expect(await order()).toEqual(["200", "300", "100"]);
+  await expect(
+    page
+      .getByRole("region", { name: "Authors", exact: true })
+      .getByRole("button", {
+        name: "Remove Second Author from favourite authors",
+      }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect
+    .poll(async () =>
+      page.evaluate(
+        async () =>
+          (await chrome.storage.local.get("digestFavorites")).digestFavorites,
+      ),
+    )
+    .toEqual(["second"]);
+  await page.reload();
+  await page.getByLabel("When", { exact: true }).selectOption("all");
+  await expect(page.locator("article.card")).toHaveCount(3);
+  expect(await order()).toEqual(["200", "300", "100"]);
+  await page
+    .locator('[data-post-id="200"]')
+    .getByRole("button", {
+      name: "Remove Second Author from favourite authors",
+    })
+    .click();
+  expect(await order()).toEqual(["300", "200", "100"]);
   await page.getByLabel("Only pinned posts", { exact: true }).check();
   expect(await order()).toEqual(["300"]);
   await page.getByLabel("Only pinned posts", { exact: true }).uncheck();
@@ -1099,7 +1130,9 @@ test("digest sorting combines with feed filters and remembers the selected order
   await authors
     .getByRole("button", { name: /single-post authors hidden/ })
     .click();
-  await expect(authors.locator(".author-list button")).toHaveCount(3);
+  await expect(authors.locator(".author-list button[data-author]")).toHaveCount(
+    3,
+  );
   const authorList = authors.locator(".author-list");
   const authorScroll = await authorList.evaluate((list) => {
     list.style.maxHeight = "40px";

@@ -25,6 +25,11 @@ import {
 import { sectors, tones, categoryLabel } from "../shared/categories";
 import { validPostLinks } from "../shared/links";
 import {
+  favoritesFirst,
+  readFavorites,
+  toggleFavorite,
+} from "../shared/favorites";
+import {
   digestSorts,
   isDigestSort,
   sortDigest,
@@ -393,6 +398,34 @@ recommendedAssets.id = "recommendedAssets";
 recommendedAssets.setAttribute("aria-label", "Top 10 recommended assets");
 recommendedAssets.hidden = true;
 let selectedAuthor = "";
+let favorites = readFavorites(
+  (await chrome.storage.local.get("digestFavorites")).digestFavorites,
+);
+let favoritesWrite = Promise.resolve();
+const toggleAuthorFavorite = (handle: string) => {
+  favorites = toggleFavorite(favorites, handle);
+  const snapshot = [...favorites];
+  favoritesWrite = favoritesWrite
+    .then(() => chrome.storage.local.set({ digestFavorites: snapshot }))
+    .catch(() => notice("Could not save favourite authors."));
+  render();
+};
+const favoriteButton = (handle: string, name: string) => {
+  const on = favorites.includes(handle.toLowerCase());
+  const label = on
+    ? `Remove ${name} from favourite authors`
+    : `Add ${name} to favourite authors: their posts appear first`;
+  const control = button(
+    on ? "★" : "☆",
+    () => toggleAuthorFavorite(handle),
+    "favorite-toggle",
+  );
+  control.setAttribute("aria-pressed", String(on));
+  control.dataset.favorite = handle.toLowerCase();
+  control.setAttribute("aria-label", label);
+  control.title = label;
+  return control;
+};
 const authorPanel = el("section", undefined, "authors-section");
 authorPanel.setAttribute("aria-label", "Authors");
 const authorHeading = el("h3", "Authors");
@@ -843,6 +876,9 @@ function render() {
   const focusedAuthor = authorList.contains(document.activeElement)
     ? (document.activeElement as HTMLElement).dataset.author
     : undefined;
+  const focusedFavorite = cards.contains(document.activeElement)
+    ? undefined
+    : (document.activeElement as HTMLElement | null)?.dataset.favorite;
   const authors = new Map<
     string,
     { name: string; handle: string; count: number }
@@ -867,10 +903,15 @@ function render() {
       });
     else selectedAuthor = "";
   }
-  const items = matchingItems.filter(
-    (item) =>
-      !selectedAuthor ||
-      postById.get(item.id)?.handle.toLowerCase() === selectedAuthor,
+  const handleOf = (item: Ranked) => postById.get(item.id)?.handle;
+  const items = favoritesFirst(
+    matchingItems.filter(
+      (item) =>
+        !selectedAuthor ||
+        postById.get(item.id)?.handle.toLowerCase() === selectedAuthor,
+    ),
+    handleOf,
+    favorites,
   );
   // Top 20 view: the editor's picks in its order. Other display filters are
   // ignored (the picks were chosen from the view at the time they were made),
@@ -888,10 +929,14 @@ function render() {
       ).length
     : 0;
   const listItems = topActive
-    ? topPicks!.picks.flatMap((pick) => {
-        const item = itemById.get(pick.id);
-        return item && inPeriod(pick.id) ? [item] : [];
-      })
+    ? favoritesFirst(
+        topPicks!.picks.flatMap((pick) => {
+          const item = itemById.get(pick.id);
+          return item && inPeriod(pick.id) ? [item] : [];
+        }),
+        handleOf,
+        favorites,
+      )
     : items;
   allViewButton.setAttribute("aria-pressed", String(!topActive));
   topViewButton.setAttribute("aria-pressed", String(topActive));
@@ -961,16 +1006,25 @@ function render() {
         ),
         el("span", String(author.count), "author-count"),
       );
-    } else control.className = "all-authors";
-    authorList.append(control);
+      const row = el("div", undefined, "author-row");
+      row.append(control, favoriteButton(author.handle, author.name));
+      authorList.append(row);
+    } else {
+      control.className = "all-authors";
+      authorList.append(control);
+    }
   };
   authorButton("", `All authors (${matchingItems.length})`);
   const search = authorSearch.value.trim().toLowerCase();
-  const singleCount = [...authors.values()].filter(
-    (author) => author.count === 1,
+  const singleCount = [...authors].filter(
+    ([id, author]) => author.count === 1 && !favorites.includes(id),
   ).length;
+  const isFavorite = (id: string) => favorites.includes(id);
   for (const [id, author] of [...authors].sort(
-    (a, b) => b[1].count - a[1].count || a[1].name.localeCompare(b[1].name),
+    (a, b) =>
+      Number(isFavorite(b[0])) - Number(isFavorite(a[0])) ||
+      b[1].count - a[1].count ||
+      a[1].name.localeCompare(b[1].name),
   )) {
     if (
       search &&
@@ -981,7 +1035,8 @@ function render() {
       !search &&
       !showSingleAuthors &&
       author.count === 1 &&
-      id !== selectedAuthor
+      id !== selectedAuthor &&
+      !isFavorite(id)
     )
       continue;
     authorButton(id, `${author.name} · @${author.handle} (${author.count})`);
@@ -1264,6 +1319,7 @@ function render() {
       el("span", p.author.slice(0, 2).toUpperCase(), "avatar"),
       el("strong", p.author),
       el("span", "@" + p.handle, "muted"),
+      favoriteButton(p.handle, p.author),
     );
     const time = el(
       "time",
@@ -1487,6 +1543,10 @@ function render() {
   if (focusedAuthor !== undefined)
     [...authorList.querySelectorAll("button")]
       .find((control) => control.dataset.author === focusedAuthor)
+      ?.focus({ preventScroll: true });
+  if (focusedFavorite !== undefined)
+    [...authorList.querySelectorAll("button")]
+      .find((control) => control.dataset.favorite === focusedFavorite)
       ?.focus({ preventScroll: true });
 }
 // Polling reads only the active run and latest scan. The full archive is

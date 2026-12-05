@@ -871,3 +871,34 @@ body[data-page="digest"] .theme-controls button[aria-pressed="true"] {
   margin: 8px 0 0;
   padding-left: 18px;
 }
+.digest-rail .author-list .author-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+}
+.favorite-toggle {
+  flex-shrink: 0;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: #b5b5b0;
+  font-size: 14px;
+  line-height: 18px;
+  cursor: pointer;
+}
+.favorite-toggle:hover,
+.favorite-toggle[aria-pressed="true"] {
+  color: #d99a00;
+}
+.digest-rail .author-list button.favorite-toggle,
+.digest-rail .author-list button.favorite-toggle[aria-pressed="true"] {
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: #b5b5b0;
+}
+.digest-rail .author-list button.favorite-toggle[aria-pressed="true"],
+.digest-rail .author-list button.favorite-toggle:hover {
+  color: #d99a00;
+}

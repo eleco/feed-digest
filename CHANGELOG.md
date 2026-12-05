@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Favourite authors: click the star next to an author's @handle on a post, or beside their name in the Authors list, and their posts appear first in the digest, in both the Full list and Top 20 views. Within favourites and everyone else, the chosen sort order still applies. Favourites are listed first under Authors, are kept on this device and survive reloads; click the star again to remove one.
+
 - The Top 20 view now follows the When filter: picks published outside the selected period are hidden, and the note says how many, instead of older picks lingering after they leave the last 24 hours.
 
 - Starting a new scan clears the previous top 20, so the digest goes back to the full list until you pick again from the new collection.

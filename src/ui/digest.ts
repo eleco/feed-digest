@@ -33,6 +33,7 @@ import {
   digestSorts,
   isDigestSort,
   sortDigest,
+  COMMENT_RATE_MIN_VIEWS,
   type DigestSort,
 } from "../shared/digest-sort";
 import {
@@ -1628,7 +1629,14 @@ function render() {
       tags,
       el(
         "span",
-        `${compact(p.comments)} replies · ${compact(p.likes)} likes · ${compact(p.views)} views · ${compact(p.followers)} followers${viewFollowerRatio(p) !== null ? ` · ${viewFollowerRatio(p)!.toFixed(1)}× views/followers` : ""}${sort === "commentRate" && p.comments != null && p.views ? ` · ${commentRate(p.comments, p.views)} replies per 1k views` : ""}`,
+        `${compact(p.comments)} replies · ${compact(p.likes)} likes · ${compact(p.views)} views · ${compact(p.followers)} followers${viewFollowerRatio(p) !== null ? ` · ${viewFollowerRatio(p)!.toFixed(1)}× views/followers` : ""}${
+          sort === "commentRate" &&
+          p.comments != null &&
+          p.views != null &&
+          p.views >= COMMENT_RATE_MIN_VIEWS
+            ? ` · ${commentRate(p.comments, p.views)} replies per 1k views`
+            : ""
+        }`,
         "engagement",
       ),
     );

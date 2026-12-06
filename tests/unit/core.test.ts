@@ -369,19 +369,20 @@ describe("digest sorting", () => {
     expect(ids("likes")).toEqual(["200", "300", "100"]);
     expect(items.map((item) => item.id)).toEqual(["100", "200", "300"]);
   });
-  it("sorts by comments per view, with unknown or zero views last", () => {
+  it("sorts by comments per view, with unknown or under 100 views last", () => {
     const posts = [
       post("1", { comments: 1, views: 1000 }),
-      post("2", { comments: 10, views: 10 }),
+      post("2", { comments: 10, views: 100 }),
       post("3", { comments: 5, views: null }),
       post("4", { comments: 0, views: 50 }),
       post("5", { comments: 3, views: 0 }),
       post("6", { comments: 30, views: 1000 }),
+      post("7", { comments: 10, views: 99 }),
     ];
     const items = posts.map((p) => ({ ...scoreBasic([p], defaults, [])[0] }));
     expect(
       sortDigest(items, posts, "commentRate").map((item) => item.id),
-    ).toEqual(["2", "6", "1", "4", "3", "5"]);
+    ).toEqual(["2", "6", "1", "3", "4", "5", "7"]);
   });
 });
 

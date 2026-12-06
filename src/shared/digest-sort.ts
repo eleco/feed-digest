@@ -9,6 +9,8 @@ export const digestSorts = {
   likes: "Most likes",
 } as const;
 export type DigestSort = keyof typeof digestSorts;
+/** Below this, one reply swings the rate too much to rank a post by it. */
+export const COMMENT_RATE_MIN_VIEWS = 100;
 export function isDigestSort(value: unknown): value is DigestSort {
   return typeof value === "string" && Object.hasOwn(digestSorts, value);
 }
@@ -30,8 +32,11 @@ export function sortDigest(
         return post?.comments;
       case "commentRate":
         // Replies per view: a small post that sparked a conversation beats a
-        // widely seen one that did not. Unknown or zero views can't be rated.
-        return post?.comments != null && post.views
+        // widely seen one that did not. Posts with unknown or too few views
+        // can't be rated fairly and go last.
+        return post?.comments != null &&
+          post.views != null &&
+          post.views >= COMMENT_RATE_MIN_VIEWS
           ? post.comments / post.views
           : null;
       case "likes":

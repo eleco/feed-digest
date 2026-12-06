@@ -3258,11 +3258,12 @@ test("sorting by comments per view puts small lively posts first and shows the r
   await page.goto(base + "/digest.html");
   await seedDigest(page, [
     fixturePost("100", { comments: 1, views: 1000 }),
-    fixturePost("200", { comments: 10, views: 10 }),
+    fixturePost("200", { comments: 10, views: 100 }),
     fixturePost("300", { comments: 4, views: null }),
+    fixturePost("400", { comments: 9, views: 20 }),
   ]);
   await page.getByLabel("When", { exact: true }).selectOption("all");
-  await expect(page.locator("article.card")).toHaveCount(3);
+  await expect(page.locator("article.card")).toHaveCount(4);
   await page.getByLabel("Sort posts").selectOption("commentRate");
   await expect
     .poll(() =>
@@ -3272,9 +3273,13 @@ test("sorting by comments per view puts small lively posts first and shows the r
           cards.map((card) => (card as HTMLElement).dataset.postId),
         ),
     )
-    .toEqual(["200", "100", "300"]);
+    .toEqual(["200", "100", "300", "400"]);
   await expect(page.locator('[data-post-id="200"]')).toContainText(
-    "1,000 replies per 1k views",
+    "100 replies per 1k views",
+  );
+  // Under 100 views: listed last, without a rate.
+  await expect(page.locator('[data-post-id="400"]')).not.toContainText(
+    "per 1k views",
   );
   await expect(page.locator('[data-post-id="100"]')).toContainText(
     "1 replies per 1k views",

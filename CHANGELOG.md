@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- New sort: **Most comments per view**. Orders posts by replies divided by views, so a post with 10 views and 10 replies ranks above one with 1,000 views and 1 reply. Posts with unknown or zero views go last. While this sort is on, each card shows its replies per 1k views.
+- New sort: **Most comments per view**. Orders posts by replies divided by views, so a post with 100 views and 10 replies ranks above one with 1,000 views and 1 reply. Posts with unknown views or fewer than 100 views go last, so a post with 2 views and 1 reply does not top the list. While this sort is on, each card shows its replies per 1k views.
 
 - **Hide reposts**, on by default, in the digest's Filters: reposts (someone else's post passed on by an account you follow) are left out of the list and of Pick my top 20. Untick it to show them; the choice is saved. Reset these filters turns it back on. Reposts are still collected, so nothing is lost.
 

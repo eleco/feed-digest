@@ -124,6 +124,11 @@ test.beforeEach(async ({}, testInfo) => {
     await worker.evaluate(() =>
       chrome.storage.local.set({ digestShowNew: false }),
     );
+  // Fixture posts are often a few words long; short-post tests keep the default.
+  if (!testInfo.title.includes("short posts"))
+    await worker.evaluate(() =>
+      chrome.storage.local.set({ digestVisibility: { hideShort: false } }),
+    );
 });
 test.afterEach(async () => {
   await context?.close();
@@ -2131,6 +2136,8 @@ test("digest shows every collected post beyond ten and restores older truncated 
   await expect(page.locator("article.card")).toHaveCount(2);
   await expect(page.locator(".all-authors")).toHaveText("All authors (2)");
   await page.getByRole("button", { name: "Reset these filters" }).click();
+  // Reset turns Hide short posts back on; these sample posts are short.
+  await page.getByLabel(/^Hide short posts/).uncheck();
   await page.getByLabel("Limit to 2 posts per author").check();
   await expect(page.locator("article.card")).toHaveCount(2);
   await expect(page.locator(".all-authors")).toHaveText("All authors (2)");
@@ -2151,6 +2158,7 @@ test("digest shows every collected post beyond ten and restores older truncated 
   await expect(page.locator("article.card")).toHaveCount(2);
   await expect(page.locator(".all-authors")).toHaveText("All authors (2)");
   await page.getByRole("button", { name: "Reset these filters" }).click();
+  await page.getByLabel(/^Hide short posts/).uncheck();
   await expect(page.locator("article.card")).toHaveCount(15);
   await expect(page.locator(".all-authors")).toHaveText("All authors (15)");
   // Simulate a digest saved by an older build with only ten chosen items.
@@ -3284,4 +3292,29 @@ test("sorting by comments per view puts small lively posts first and shows the r
   await expect(page.locator('[data-post-id="100"]')).toContainText(
     "1 replies per 1k views",
   );
+});
+
+test("short posts are hidden by default and can be shown", async () => {
+  const page = await context.newPage();
+  await page.goto(base + "/digest.html");
+  await seedDigest(page, [
+    fixturePost("100"),
+    fixturePost("200", { text: "So true" }),
+    fixturePost("300", {
+      text: "Wow",
+      quotedText: "A long quoted post that explains the whole thing.",
+    }),
+  ]);
+  await page.getByLabel("When", { exact: true }).selectOption("all");
+  const cards = page.locator("article.card");
+  await expect(cards).toHaveCount(2);
+  await expect(page.locator('[data-post-id="200"]')).toHaveCount(0);
+  const hide = page.getByLabel(/^Hide short posts/);
+  await expect(hide).toBeChecked();
+  await hide.uncheck();
+  await expect(cards).toHaveCount(3);
+  await page.reload();
+  await page.getByLabel("When", { exact: true }).selectOption("all");
+  await expect(page.getByLabel(/^Hide short posts/)).not.toBeChecked();
+  await expect(cards).toHaveCount(3);
 });

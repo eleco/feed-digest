@@ -6,7 +6,23 @@ export const defaultDigestFilters = {
   notUseful: false,
   /** Reposts are someone else's post passed on; most readers skip them. */
   hideReposts: true,
+  /** Posts too short to say much; see isShortPost. */
+  hideShort: true,
 };
+export const SHORT_POST_CHARS = 30;
+export const SHORT_POST_WORDS = 3;
+/**
+ * Fewer than 30 characters or 3 words, not counting links. Quoted text
+ * counts, so a brief comment on a substantial quoted post is kept.
+ */
+export function isShortPost(post: Pick<Post, "text" | "quotedText">) {
+  const text = `${post.text}\n${post.quotedText ?? ""}`
+    .replace(/https?:\/\/\S+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const words = text.split(" ").filter((word) => /[\p{L}\p{N}]/u.test(word));
+  return text.length < SHORT_POST_CHARS || words.length < SHORT_POST_WORDS;
+}
 export type DigestFilters = typeof defaultDigestFilters;
 export function readDigestFilters(raw: unknown): DigestFilters {
   const value =
@@ -50,7 +66,8 @@ export function filterDigest(
       ) ||
       (filters.lowScores && item.mode === "ai" && item.score < 30) ||
       (filters.notUseful && rejected.has(item.id)) ||
-      (filters.hideReposts && !!post.reposter)
+      (filters.hideReposts && !!post.reposter) ||
+      (filters.hideShort && isShortPost(post))
     )
       return false;
     const text = normalise(post.text);

@@ -18,6 +18,8 @@ import { inDateRange, localDateTime } from "../shared/date-filter";
 import { auditTotals } from "../shared/audit";
 import {
   defaultDigestFilters,
+  SHORT_POST_CHARS,
+  SHORT_POST_WORDS,
   readDigestFilters,
   filterDigest,
   type DigestFilters,
@@ -657,6 +659,22 @@ repostsFilter.addEventListener("change", () => {
 visibilityInputs.set("hideReposts", repostsFilter);
 const repostsLabel = el("label", undefined, "check");
 repostsLabel.append(repostsFilter, document.createTextNode("Hide reposts"));
+const shortFilter = el("input");
+shortFilter.type = "checkbox";
+shortFilter.checked = visibility.hideShort;
+shortFilter.addEventListener("change", () => {
+  visibility.hideShort = shortFilter.checked;
+  saveVisibility();
+});
+visibilityInputs.set("hideShort", shortFilter);
+const shortLabel = el("label", undefined, "check");
+shortLabel.title = `Fewer than ${SHORT_POST_CHARS} characters or ${SHORT_POST_WORDS} words, not counting links. Quoted text counts.`;
+shortLabel.append(
+  shortFilter,
+  document.createTextNode(
+    `Hide short posts (under ${SHORT_POST_CHARS} characters or ${SHORT_POST_WORDS} words)`,
+  ),
+);
 const visibleCount = el("p", undefined, "muted");
 visibleCount.id = "visibleCount";
 visibleCount.setAttribute("aria-live", "polite");
@@ -735,6 +753,7 @@ filterSection.append(
   linksLabel,
   pinsLabel,
   repostsLabel,
+  shortLabel,
   reachControl,
 );
 sortControl.className = "filter-row";

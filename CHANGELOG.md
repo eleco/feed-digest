@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- New sort: **Most comments per view**. Orders posts by replies divided by views, so a post with 10 views and 10 replies ranks above one with 1,000 views and 1 reply. Posts with unknown or zero views go last. While this sort is on, each card shows its replies per 1k views.
+
 - **Hide reposts**, on by default, in the digest's Filters: reposts (someone else's post passed on by an account you follow) are left out of the list and of Pick my top 20. Untick it to show them; the choice is saved. Reset these filters turns it back on. Reposts are still collected, so nothing is lost.
 
 - Fix Following scans reading back for days: when X stopped loading before a scan reached the previous checkpoint, the checkpoint never advanced, so every later scan was allowed to read back to it (up to 30 days) and a busy Following feed could run past a thousand posts until the scan was interrupted. Following now reads back at most 48 hours; reaching that limit counts as reaching the checkpoint, so it moves on and the next scan reads back only to this one.

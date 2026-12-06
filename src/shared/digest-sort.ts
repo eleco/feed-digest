@@ -5,6 +5,7 @@ export const digestSorts = {
   newest: "Newest posts first",
   oldest: "Oldest posts first",
   comments: "Most comments",
+  commentRate: "Most comments per view",
   likes: "Most likes",
 } as const;
 export type DigestSort = keyof typeof digestSorts;
@@ -27,6 +28,12 @@ export function sortDigest(
         return post?.publishedAt;
       case "comments":
         return post?.comments;
+      case "commentRate":
+        // Replies per view: a small post that sparked a conversation beats a
+        // widely seen one that did not. Unknown or zero views can't be rated.
+        return post?.comments != null && post.views
+          ? post.comments / post.views
+          : null;
       case "likes":
         return post?.likes;
       default:

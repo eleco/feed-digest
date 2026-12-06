@@ -3252,3 +3252,31 @@ test("reposts are hidden by default and the choice to show them is remembered", 
   await expect(page.getByLabel("Hide reposts", { exact: true })).toBeChecked();
   await expect(cards).toHaveCount(1);
 });
+
+test("sorting by comments per view puts small lively posts first and shows the rate", async () => {
+  const page = await context.newPage();
+  await page.goto(base + "/digest.html");
+  await seedDigest(page, [
+    fixturePost("100", { comments: 1, views: 1000 }),
+    fixturePost("200", { comments: 10, views: 10 }),
+    fixturePost("300", { comments: 4, views: null }),
+  ]);
+  await page.getByLabel("When", { exact: true }).selectOption("all");
+  await expect(page.locator("article.card")).toHaveCount(3);
+  await page.getByLabel("Sort posts").selectOption("commentRate");
+  await expect
+    .poll(() =>
+      page
+        .locator("article.card")
+        .evaluateAll((cards) =>
+          cards.map((card) => (card as HTMLElement).dataset.postId),
+        ),
+    )
+    .toEqual(["200", "100", "300"]);
+  await expect(page.locator('[data-post-id="200"]')).toContainText(
+    "1,000 replies per 1k views",
+  );
+  await expect(page.locator('[data-post-id="100"]')).toContainText(
+    "1 replies per 1k views",
+  );
+});

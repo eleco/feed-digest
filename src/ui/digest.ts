@@ -871,6 +871,10 @@ for (const [id, label] of [
 const PAGE_SIZE = 50;
 let cardPage = 0;
 let pageView = "";
+const commentRate = (comments: number, views: number) =>
+  ((1000 * comments) / views).toLocaleString("en", {
+    maximumFractionDigits: 1,
+  });
 const compactNumber = new Intl.NumberFormat("en", {
   notation: "compact",
   maximumFractionDigits: 1,
@@ -1624,7 +1628,7 @@ function render() {
       tags,
       el(
         "span",
-        `${compact(p.comments)} replies · ${compact(p.likes)} likes · ${compact(p.views)} views · ${compact(p.followers)} followers${viewFollowerRatio(p) !== null ? ` · ${viewFollowerRatio(p)!.toFixed(1)}× views/followers` : ""}`,
+        `${compact(p.comments)} replies · ${compact(p.likes)} likes · ${compact(p.views)} views · ${compact(p.followers)} followers${viewFollowerRatio(p) !== null ? ` · ${viewFollowerRatio(p)!.toFixed(1)}× views/followers` : ""}${sort === "commentRate" && p.comments != null && p.views ? ` · ${commentRate(p.comments, p.views)} replies per 1k views` : ""}`,
         "engagement",
       ),
     );

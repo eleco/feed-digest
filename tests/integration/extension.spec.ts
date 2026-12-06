@@ -3224,3 +3224,31 @@ test("unseen posts: marks, stars and opened links teach the top 20 what you like
   await expect(learned).toContainText("Authors you like@liked");
   await expect(learned).not.toContainText("@opened");
 });
+
+test("reposts are hidden by default and the choice to show them is remembered", async () => {
+  const page = await context.newPage();
+  await page.goto(base + "/digest.html");
+  await seedDigest(page, [
+    fixturePost("100"),
+    fixturePost("200", { reposter: "Someone", handle: "original" }),
+  ]);
+  await page.getByLabel("When", { exact: true }).selectOption("all");
+  const cards = page.locator("article.card");
+  await expect(cards).toHaveCount(1);
+  await expect(cards.first()).toHaveAttribute("data-post-id", "100");
+  const hide = page.getByLabel("Hide reposts", { exact: true });
+  await expect(hide).toBeChecked();
+  await hide.uncheck();
+  await expect(cards).toHaveCount(2);
+  await page.reload();
+  await page.getByLabel("When", { exact: true }).selectOption("all");
+  await expect(
+    page.getByLabel("Hide reposts", { exact: true }),
+  ).not.toBeChecked();
+  await expect(cards).toHaveCount(2);
+  // Resetting the display filters goes back to hiding reposts.
+  await page.getByText("Hide posts from this view").click();
+  await page.getByRole("button", { name: "Reset these filters" }).click();
+  await expect(page.getByLabel("Hide reposts", { exact: true })).toBeChecked();
+  await expect(cards).toHaveCount(1);
+});

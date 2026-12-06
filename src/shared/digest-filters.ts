@@ -4,13 +4,18 @@ export const defaultDigestFilters = {
   repeatedText: false,
   repeatedAuthors: false,
   notUseful: false,
+  /** Reposts are someone else's post passed on; most readers skip them. */
+  hideReposts: true,
 };
 export type DigestFilters = typeof defaultDigestFilters;
 export function readDigestFilters(raw: unknown): DigestFilters {
   const value =
     raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   return Object.fromEntries(
-    Object.keys(defaultDigestFilters).map((key) => [key, value[key] === true]),
+    Object.entries(defaultDigestFilters).map(([key, fallback]) => [
+      key,
+      typeof value[key] === "boolean" ? value[key] : fallback,
+    ]),
   ) as DigestFilters;
 }
 const normalise = (text: string) =>
@@ -44,7 +49,8 @@ export function filterDigest(
         `${post.text}\n${post.quotedText ?? ""}`.toLowerCase().includes(word),
       ) ||
       (filters.lowScores && item.mode === "ai" && item.score < 30) ||
-      (filters.notUseful && rejected.has(item.id))
+      (filters.notUseful && rejected.has(item.id)) ||
+      (filters.hideReposts && !!post.reposter)
     )
       return false;
     const text = normalise(post.text);

@@ -638,12 +638,24 @@ visibilityControls.append(
   ),
   button("Reset these filters", () => {
     visibility = { ...defaultDigestFilters };
-    for (const input of visibilityInputs.values()) input.checked = false;
+    for (const [key, input] of visibilityInputs)
+      input.checked = visibility[key];
     saveVisibility();
     blacklistInput.value = "";
     saveBlacklist();
   }),
 );
+// Shown with the main filters because it is on by default.
+const repostsFilter = el("input");
+repostsFilter.type = "checkbox";
+repostsFilter.checked = visibility.hideReposts;
+repostsFilter.addEventListener("change", () => {
+  visibility.hideReposts = repostsFilter.checked;
+  saveVisibility();
+});
+visibilityInputs.set("hideReposts", repostsFilter);
+const repostsLabel = el("label", undefined, "check");
+repostsLabel.append(repostsFilter, document.createTextNode("Hide reposts"));
 const visibleCount = el("p", undefined, "muted");
 visibleCount.id = "visibleCount";
 visibleCount.setAttribute("aria-live", "polite");
@@ -721,6 +733,7 @@ filterSection.append(
   sortControl,
   linksLabel,
   pinsLabel,
+  repostsLabel,
   reachControl,
 );
 sortControl.className = "filter-row";

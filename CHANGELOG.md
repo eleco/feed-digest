@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Hide reposts**, on by default, in the digest's Filters: reposts (someone else's post passed on by an account you follow) are left out of the list and of Pick my top 20. Untick it to show them; the choice is saved. Reset these filters turns it back on. Reposts are still collected, so nothing is lost.
+
 - Fix Following scans reading back for days: when X stopped loading before a scan reached the previous checkpoint, the checkpoint never advanced, so every later scan was allowed to read back to it (up to 30 days) and a busy Following feed could run past a thousand posts until the scan was interrupted. Following now reads back at most 48 hours; reaching that limit counts as reaching the checkpoint, so it moves on and the next scan reads back only to this one.
 
 - New since your last visit: the digest opens on **New**, which lists only posts you have not seen yet. A post counts as seen once it has been mostly on screen for a second, or when you use its buttons or links. Seen posts dim but stay where they are until you change the view or reload, then leave the New list. When everything is seen, the digest says you are all caught up and offers to show all posts. **All** shows every post as before, **Mark all as seen** clears the current list, and Pick my top 20 picks from what is new. Seen posts are remembered on this device and forgotten when the post is pruned.

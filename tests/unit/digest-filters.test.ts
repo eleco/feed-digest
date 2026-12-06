@@ -64,6 +64,7 @@ it("combines filters after ordering without excluded posts consuming author or d
       repeatedText: true,
       repeatedAuthors: true,
       notUseful: true,
+      hideReposts: true,
     }),
   ).toEqual(["3", "4", "5"]);
   expect(
@@ -90,4 +91,17 @@ it("hides literal blacklisted text case-insensitively in posts and quotes", () =
   expect(
     filterDigest(ranked, sample, [], defaultDigestFilters, []),
   ).toHaveLength(3);
+});
+it("hides reposts by default, keeps a saved choice to show them", () => {
+  const withRepost = [...posts, post("6", { reposter: "Someone" })];
+  const ranked = withRepost.map((p) => ({ ...items[0], id: p.id }));
+  const shown = (filters = defaultDigestFilters) =>
+    filterDigest(ranked, withRepost, [], filters).map((p) => p.id);
+  expect(defaultDigestFilters.hideReposts).toBe(true);
+  expect(shown()).not.toContain("6");
+  expect(readDigestFilters(undefined).hideReposts).toBe(true);
+  expect(readDigestFilters({ lowScores: true }).hideReposts).toBe(true);
+  const saved = readDigestFilters({ hideReposts: false });
+  expect(saved.hideReposts).toBe(false);
+  expect(shown(saved)).toContain("6");
 });

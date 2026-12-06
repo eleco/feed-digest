@@ -78,6 +78,8 @@ async function scan(runId: string, s: Settings, signal: AbortSignal) {
         const boundary = response.data?.boundary as number | null;
         // Following ends at its boundary; only For You needs post/scroll limits.
         const limited = response.data?.limited !== false;
+        // The previous scan is older than the furthest Following may read.
+        const capped = response.data?.capped === true;
         const atPostLimit = () => limited && seen.size >= s.maxPosts;
         let dateReached = false;
         await switchFeed(document, feed, signal);
@@ -188,9 +190,11 @@ async function scan(runId: string, s: Settings, signal: AbortSignal) {
           captureAll();
           await flush();
           if (dateReached) {
-            reason = checkpoint
-              ? "Posts older than the previous scan reached"
-              : "24-hour cutoff reached";
+            reason = capped
+              ? "48-hour limit reached; the previous scan is older"
+              : checkpoint
+                ? "Posts older than the previous scan reached"
+                : "24-hour cutoff reached";
             complete = true;
             break;
           }

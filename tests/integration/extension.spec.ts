@@ -837,6 +837,8 @@ test("image hiding is removed when the scan tab leaves home without reloading", 
 });
 
 test("the Following checkpoint ignores reposts, advances only once reached, stops by date and can be reset", async () => {
+  // Six scans, each with a For You pass.
+  test.setTimeout(90000);
   const page = await context.newPage();
   await page.goto(base + "/settings.html");
   await page.locator("#maxPosts").fill("2");
@@ -961,6 +963,42 @@ test("the Following checkpoint ignores reposts, advances only once reached, stop
     "Posts older than the previous scan reached",
   );
   expect(await saved()).toEqual({ "checkpoint:following": "20" });
+
+  // A checkpoint from days ago is not read back to: Following stops at 48
+  // hours, which counts as reaching it, so the checkpoint moves on.
+  await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve) => {
+      const request = indexedDB.open("x-feed-digest", 1);
+      request.onsuccess = () => resolve(request.result);
+    });
+    const tx = db.transaction(["meta"], "readwrite");
+    const store = tx.objectStore("meta");
+    const get = store.get("checkpoint:following");
+    get.onsuccess = () =>
+      store.put({ ...get.result, publishedAt: Date.now() - 5 * 86400000 });
+    await new Promise<void>((resolve) => {
+      tx.oncomplete = () => resolve();
+    });
+    db.close();
+  });
+  await setFeeds(
+    card("10") +
+      dated("11", 30) +
+      dated("12", 50) +
+      dated("13", 50) +
+      dated("14", 50) +
+      dated("15", 50) +
+      dated("16", 50) +
+      card("17"),
+    card("70"),
+  );
+  await scan(6);
+  run = await latest();
+  expect(run.postIds).toEqual(["10", "11", "70"]);
+  expect(run.feeds.following.reason).toBe(
+    "48-hour limit reached; the previous scan is older",
+  );
+  expect(await saved()).toEqual({ "checkpoint:following": "10" });
   await page
     .getByRole("button", { name: "Reset scan checkpoints", exact: true })
     .click();

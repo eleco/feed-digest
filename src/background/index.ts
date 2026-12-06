@@ -37,6 +37,9 @@ async function browserSession() {
 // but one that stops reporting is interrupted by the recovery alarm.
 const SCAN_LEASE = 120000;
 const DAY = 24 * 60 * 60 * 1000;
+// How far back a Following scan may read. A busy Following feed can bring a
+// thousand posts a day, so reading back to an old checkpoint could take hours.
+export const FOLLOWING_MAX_BACK = 2 * DAY;
 const watchRun = () => chrome.alarms.create("recovery", { periodInMinutes: 1 });
 const unwatchRun = () => chrome.alarms.clear("recovery");
 let queue = Promise.resolve<unknown>(undefined);
@@ -546,14 +549,14 @@ async function message(
       (checkpoint
         ? (await get<Post>("posts", checkpoint.postId))?.publishedAt
         : null);
+    // With no checkpoint, read the last 24 hours. Never read back more than
+    // 48 hours: reaching that limit counts as reaching the checkpoint, so the
+    // checkpoint moves on even when X never shows the old checkpoint post.
+    const limit = r.startedAt - FOLLOWING_MAX_BACK;
     return {
       checkpoint: checkpoint?.postId ?? null,
-      // Never reach back past saved-post retention; with no checkpoint, read
-      // the last 24 hours.
-      boundary:
-        typeof since === "number"
-          ? Math.max(since, r.startedAt - 30 * DAY)
-          : dayAgo,
+      boundary: typeof since === "number" ? Math.max(since, limit) : dayAgo,
+      capped: typeof since === "number" && since < limit,
       limited: false,
     };
   } else if (m.op === "batch") {

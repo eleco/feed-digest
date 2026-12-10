@@ -2250,6 +2250,21 @@ test("starting a scan adds live results to all saved posts", async () => {
   await expect(
     page.locator('[data-author="example"] .author-count'),
   ).toHaveText("4");
+  // Clicking the selected author again clears the selection.
+  const exampleAuthor = page.locator('button[data-author="example"]');
+  await exampleAuthor.click();
+  await expect(exampleAuthor).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".all-authors")).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  await exampleAuthor.click();
+  await expect(exampleAuthor).toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator(".all-authors")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(page.locator("article.card")).toHaveCount(4);
   expect(
     await page
       .locator("article.card")

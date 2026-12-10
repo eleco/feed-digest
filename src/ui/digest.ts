@@ -1179,7 +1179,8 @@ function render() {
   authorList.replaceChildren();
   const authorButton = (id: string, label: string) => {
     const control = button(label, () => {
-      selectedAuthor = id;
+      // Clicking the selected author again goes back to all authors.
+      selectedAuthor = selectedAuthor === id ? "" : id;
       render();
     });
     control.setAttribute("aria-pressed", String(selectedAuthor === id));

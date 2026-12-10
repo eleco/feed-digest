@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Clicking the selected author in the authors list again deselects it and shows all authors.
+
 - **Hide short posts**, on by default, in the digest's Filters: posts with fewer than 30 characters or 3 words, not counting links, are left out of the list and of Pick my top 20. Quoted text counts, so a brief comment on a substantial quoted post stays. Untick it to show them; the choice is saved, and Reset these filters turns it back on.
 
 - New sort: **Most comments per view**. Orders posts by replies divided by views, so a post with 100 views and 10 replies ranks above one with 1,000 views and 1 reply. Posts with unknown views or fewer than 100 views go last, so a post with 2 views and 1 reply does not top the list. While this sort is on, each card shows its replies per 1k views.

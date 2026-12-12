@@ -22,6 +22,12 @@ import {
 import { current, forgetOpens, transaction } from "../storage/db";
 import { loadTaste } from "../storage/taste";
 import { describeTaste } from "../shared/taste";
+import {
+  DAILY_SCAN_KEY,
+  nextDailyScan,
+  readDailyScan,
+  type DailyScan,
+} from "../shared/daily-scan";
 const main = shell(
   "Make it your kind of read.",
   "Connect an AI provider to categorise posts and surface interesting reads. Adjust how much each scan collects below.",
@@ -504,6 +510,57 @@ void showLearned().catch(() =>
     el("p", "Could not read what was learned.", "muted"),
   ),
 );
+// Daily scan: Chrome starts a scan at a set time and notifies when done.
+const daily = el("section", undefined, "panel daily-scan");
+daily.id = "dailyScan";
+const dailyEnabled = el("input");
+dailyEnabled.type = "checkbox";
+dailyEnabled.id = "dailyScanEnabled";
+const dailyTime = el("input");
+dailyTime.type = "time";
+dailyTime.id = "dailyScanTime";
+dailyTime.required = true;
+const dailyStatus = el("p", undefined, "muted");
+dailyStatus.id = "dailyScanStatus";
+dailyStatus.setAttribute("aria-live", "polite");
+function showDaily(value: DailyScan) {
+  dailyEnabled.checked = value.enabled;
+  dailyTime.value = value.time;
+  dailyTime.disabled = !value.enabled;
+  dailyStatus.textContent = value.enabled
+    ? `Next scan: ${new Date(nextDailyScan(value.time)).toLocaleString([], { weekday: "long", hour: "numeric", minute: "2-digit" })}.`
+    : "Off. Scans start only when you click Scan.";
+}
+async function saveDaily() {
+  const value = readDailyScan({
+    enabled: dailyEnabled.checked,
+    time: dailyTime.value,
+  });
+  await chrome.storage.local.set({ [DAILY_SCAN_KEY]: value });
+  showDaily(value);
+}
+dailyEnabled.addEventListener("change", () => void saveDaily());
+dailyTime.addEventListener("change", () => void saveDaily());
+const dailyCheck = el("label", undefined, "check");
+dailyCheck.append(dailyEnabled, document.createTextNode("Scan every day at"));
+const dailyTimeLabel = el("label", "Time of day");
+dailyTimeLabel.htmlFor = "dailyScanTime";
+daily.append(
+  el("h2", "Daily scan"),
+  el(
+    "p",
+    "Chrome scans both feeds once a day, then shows a notification with how many new posts are waiting. Click it to open your digest. Chrome must be open, the computer awake and X signed in; the scan opens its own window for a few minutes. If the computer was asleep, the scan runs when it wakes.",
+    "muted",
+  ),
+  dailyCheck,
+  dailyTimeLabel,
+  dailyTime,
+  dailyStatus,
+);
+void chrome.storage.local
+  .get(DAILY_SCAN_KEY)
+  .then((stored) => showDaily(readDailyScan(stored[DAILY_SCAN_KEY])));
+main.append(daily);
 main.append(learned);
 const data = el("section", undefined, "panel");
 data.append(

@@ -49,6 +49,8 @@ export interface FeedResult {
 }
 export interface Run {
   analysisOnly?: boolean;
+  /** Started by the daily scan alarm; notifies instead of focusing the digest. */
+  scheduled?: boolean;
   /** After scoring, pick the reader's top 20 with one editor request. */
   topPicks?: boolean;
   aiAudit?: import("./audit").AIAudit;

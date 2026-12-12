@@ -4,7 +4,8 @@
   "version": "0.1.0",
   "description": "A bounded, local reading digest from your Following and For You feeds.",
   "minimum_chrome_version": "120",
-  "permissions": ["storage", "alarms", "scripting"],
+  "permissions": ["storage", "alarms", "scripting", "notifications"],
+  "icons": { "128": "icon-128.png" },
   "host_permissions": ["https://x.com/*"],
   "optional_host_permissions": [
     "https://openrouter.ai/*",

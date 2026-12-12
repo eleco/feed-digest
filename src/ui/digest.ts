@@ -78,6 +78,7 @@ import {
 import "./digest.css";
 import { rankRun } from "../ranking/engine";
 import { allPostItems } from "../ranking/basic";
+import { groupDuplicates } from "../shared/duplicates";
 const app = document.querySelector<HTMLDivElement>("#app")!;
 const header = el("header", undefined, "digest-header");
 const nav = el("nav");
@@ -418,8 +419,12 @@ let showNew =
   (await chrome.storage.local.get("digestShowNew")).digestShowNew !== false;
 let seenWrite = Promise.resolve();
 const pendingSeen = new Set<string>();
+// Posts folded under each card (see groupDuplicates); seen with the card.
+let groupMembers = new Map<string, string[]>();
 function noteSeen(ids: string[]) {
-  const fresh = ids.filter((id) => !seen.has(id));
+  const fresh = ids
+    .flatMap((id) => [id, ...(groupMembers.get(id) ?? [])])
+    .filter((id, index, all) => !seen.has(id) && all.indexOf(id) === index);
   if (!fresh.length) return;
   const at = Date.now();
   for (const id of fresh) {
@@ -675,6 +680,21 @@ shortLabel.append(
     `Hide short posts (under ${SHORT_POST_CHARS} characters or ${SHORT_POST_WORDS} words)`,
   ),
 );
+const groupFilter = el("input");
+groupFilter.type = "checkbox";
+groupFilter.checked = visibility.groupSimilar;
+groupFilter.addEventListener("change", () => {
+  visibility.groupSimilar = groupFilter.checked;
+  saveVisibility();
+});
+visibilityInputs.set("groupSimilar", groupFilter);
+const groupLabel = el("label", undefined, "check");
+groupLabel.title =
+  "Posts that share a link, quote the same post or repeat the same text show as one card, with the others folded under it.";
+groupLabel.append(
+  groupFilter,
+  document.createTextNode("Group posts on the same story"),
+);
 const visibleCount = el("p", undefined, "muted");
 visibleCount.id = "visibleCount";
 visibleCount.setAttribute("aria-live", "polite");
@@ -754,6 +774,7 @@ filterSection.append(
   pinsLabel,
   repostsLabel,
   shortLabel,
+  groupLabel,
   reachControl,
 );
 sortControl.className = "filter-row";
@@ -1109,11 +1130,24 @@ function render() {
       !selectedAuthor ||
       postById.get(item.id)?.handle.toLowerCase() === selectedAuthor,
   );
-  const items = favoritesFirst(
+  const ordered = favoritesFirst(
     authorItems.filter(unread),
     handleOf,
     orderedFavorites,
   );
+  // Fold posts on the same story under the first one in the list.
+  const grouped = visibility.groupSimilar
+    ? groupDuplicates(ordered, (item) => postById.get(item.id))
+    : { items: ordered, others: new Map<Ranked, Ranked[]>() };
+  const items = grouped.items;
+  groupMembers = topActive
+    ? new Map()
+    : new Map(
+        [...grouped.others].map(([leader, others]) => [
+          leader.id,
+          others.map((other) => other.id),
+        ]),
+      );
   // Top 20 view: the editor's picks in its order. Other display filters are
   // ignored (the picks were chosen from the view at the time they were made),
   // but the time period still applies, so picks age out like every post.
@@ -1573,10 +1607,12 @@ function render() {
       content.append(why);
     }
     content.append(el("p", p.text || "No text collected", "excerpt"));
-    const similar = (pick?.similar ?? []).flatMap((id) => {
-      const other = postById.get(id);
-      return other ? [other] : [];
-    });
+    const similar = (pick?.similar ?? groupMembers.get(p.id) ?? []).flatMap(
+      (id) => {
+        const other = postById.get(id);
+        return other ? [other] : [];
+      },
+    );
     if (similar.length) {
       const details = el("details", undefined, "top-similar");
       details.append(

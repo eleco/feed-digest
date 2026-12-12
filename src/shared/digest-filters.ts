@@ -8,6 +8,8 @@ export const defaultDigestFilters = {
   hideReposts: true,
   /** Posts too short to say much; see isShortPost. */
   hideShort: true,
+  /** Fold posts sharing a link, a quoted post or the same text into one card. */
+  groupSimilar: true,
 };
 export const SHORT_POST_CHARS = 30;
 export const SHORT_POST_WORDS = 3;

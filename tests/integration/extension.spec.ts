@@ -124,10 +124,15 @@ test.beforeEach(async ({}, testInfo) => {
     await worker.evaluate(() =>
       chrome.storage.local.set({ digestShowNew: false }),
     );
-  // Fixture posts are often a few words long; short-post tests keep the default.
-  if (!testInfo.title.includes("short posts"))
-    await worker.evaluate(() =>
-      chrome.storage.local.set({ digestVisibility: { hideShort: false } }),
+  // Fixture posts are often a few words long and share one default text;
+  // short-post and same-story tests keep those filters' defaults.
+  const visibility: Record<string, boolean> = {};
+  if (!testInfo.title.includes("short posts")) visibility.hideShort = false;
+  if (!testInfo.title.includes("same story")) visibility.groupSimilar = false;
+  if (Object.keys(visibility).length)
+    await worker.evaluate(
+      (digestVisibility) => chrome.storage.local.set({ digestVisibility }),
+      visibility,
     );
 });
 test.afterEach(async () => {
@@ -2136,8 +2141,10 @@ test("digest shows every collected post beyond ten and restores older truncated 
   await expect(page.locator("article.card")).toHaveCount(2);
   await expect(page.locator(".all-authors")).toHaveText("All authors (2)");
   await page.getByRole("button", { name: "Reset these filters" }).click();
-  // Reset turns Hide short posts back on; these sample posts are short.
+  // Reset turns Hide short posts and grouping back on; these sample posts
+  // are short and share one text.
   await page.getByLabel(/^Hide short posts/).uncheck();
+  await page.getByLabel("Group posts on the same story").uncheck();
   await page.getByLabel("Limit to 2 posts per author").check();
   await expect(page.locator("article.card")).toHaveCount(2);
   await expect(page.locator(".all-authors")).toHaveText("All authors (2)");
@@ -2159,6 +2166,7 @@ test("digest shows every collected post beyond ten and restores older truncated 
   await expect(page.locator(".all-authors")).toHaveText("All authors (2)");
   await page.getByRole("button", { name: "Reset these filters" }).click();
   await page.getByLabel(/^Hide short posts/).uncheck();
+  await page.getByLabel("Group posts on the same story").uncheck();
   await expect(page.locator("article.card")).toHaveCount(15);
   await expect(page.locator(".all-authors")).toHaveText("All authors (15)");
   // Simulate a digest saved by an older build with only ten chosen items.
@@ -3332,4 +3340,137 @@ test("short posts are hidden by default and can be shown", async () => {
   await page.getByLabel("When", { exact: true }).selectOption("all");
   await expect(page.getByLabel(/^Hide short posts/)).not.toBeChecked();
   await expect(cards).toHaveCount(3);
+});
+
+test("posts on the same story fold under one card, and the fold can be turned off", async () => {
+  const page = await context.newPage();
+  await page.goto(base + "/digest.html");
+  const story = (url: string) => [{ url, source: "post" as const }];
+  await seedDigest(page, [
+    fixturePost("100", {
+      text: "Everyone is talking about this new battery chemistry announcement",
+      links: story("https://example.com/battery?utm_source=x"),
+    }),
+    fixturePost("200", {
+      handle: "other",
+      url: "https://x.com/other/status/200",
+      text: "Different words entirely, but the very same article shared again",
+      links: story("https://www.example.com/battery"),
+    }),
+    fixturePost("300", {
+      handle: "third",
+      url: "https://x.com/third/status/300",
+      text: "An unrelated post about gardening in small urban spaces this spring",
+    }),
+  ]);
+  await page.getByLabel("When", { exact: true }).selectOption("all");
+  const cards = page.locator("article.card");
+  await expect(cards).toHaveCount(2);
+  const folded = page.locator('[data-post-id="100"] .top-similar');
+  await expect(folded.locator("summary")).toHaveText(
+    "+1 similar post on this story",
+  );
+  await folded.locator("summary").click();
+  await expect(folded).toContainText("@other");
+  const group = page.getByLabel("Group posts on the same story");
+  await expect(group).toBeChecked();
+  await group.uncheck();
+  await expect(cards).toHaveCount(3);
+  await page.reload();
+  await page.getByLabel("When", { exact: true }).selectOption("all");
+  await expect(
+    page.getByLabel("Group posts on the same story"),
+  ).not.toBeChecked();
+  await expect(cards).toHaveCount(3);
+});
+test("unseen posts on the same story are marked seen with their card", async () => {
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 1280, height: 2400 });
+  await page.goto(base + "/digest.html");
+  const same = {
+    text: "The exact same long announcement copied by several accounts today",
+  };
+  await seedDigest(page, [
+    fixturePost("100", same),
+    fixturePost("200", {
+      ...same,
+      handle: "other",
+      url: "https://x.com/other/status/200",
+    }),
+  ]);
+  await page.getByLabel("When", { exact: true }).selectOption("all");
+  await expect(page.locator("article.card")).toHaveCount(1);
+  await expect(page.locator('[data-post-id="100"]')).toHaveClass(/is-seen/);
+  await expect
+    .poll(async () => {
+      const meta = (await stores(page)).meta as {
+        id: string;
+        at?: Record<string, number>;
+      }[];
+      return Object.keys(meta.find((m) => m.id === "seen")?.at ?? {}).sort();
+    })
+    .toEqual(["100", "200"]);
+});
+test("daily scan: settings schedule it, the alarm scans both feeds and a notification reports new posts", async () => {
+  const settings = await context.newPage();
+  await settings.goto(base + "/settings.html");
+  await expect(
+    settings.getByRole("heading", { name: "Daily scan" }),
+  ).toBeVisible();
+  await expect(settings.locator("#dailyScanTime")).toBeDisabled();
+  await settings.getByLabel("Scan every day at").check();
+  await settings.locator("#dailyScanTime").fill("07:30");
+  await settings.locator("#dailyScanTime").dispatchEvent("change");
+  await expect(settings.locator("#dailyScanStatus")).toContainText(
+    "Next scan:",
+  );
+  await expect
+    .poll(() =>
+      settings.evaluate(async () => {
+        const alarm = await chrome.alarms.get("dailyScan");
+        if (!alarm) return "none";
+        const at = new Date(alarm.scheduledTime);
+        return `${at.getHours()}:${at.getMinutes()}`;
+      }),
+    )
+    .toBe("7:30");
+  expect(
+    await settings.evaluate(
+      async () => (await chrome.storage.local.get("dailyScan")).dailyScan,
+    ),
+  ).toEqual({ enabled: true, time: "07:30" });
+  // Fire the daily alarm now, as Chrome would at 07:30.
+  await settings.evaluate(() =>
+    chrome.alarms.create("dailyScan", { when: Date.now() + 50 }),
+  );
+  await expect
+    .poll(
+      async () => {
+        const runs = (await stores(settings)).runs as Run[];
+        return runs.map((r) => `${r.state}:${r.scheduled}`).join(",");
+      },
+      { timeout: 30000 },
+    )
+    .toBe("completed:true");
+  const runId = ((await stores(settings)).runs as Run[])[0].id;
+  await expect
+    .poll(
+      async () =>
+        Object.keys(
+          await settings.evaluate(() => chrome.notifications.getAll()),
+        ),
+      { timeout: 10000 },
+    )
+    .toEqual(["dailyScan:" + runId]);
+  // The next scan is scheduled again for tomorrow (or later today) at 07:30.
+  const next = await settings.evaluate(async () => {
+    const alarm = await chrome.alarms.get("dailyScan");
+    return alarm ? alarm.scheduledTime - Date.now() : -1;
+  });
+  expect(next).toBeGreaterThan(0);
+  expect(next).toBeLessThanOrEqual(25 * 3600000);
+  await settings.getByLabel("Scan every day at").uncheck();
+  await expect
+    .poll(() => settings.evaluate(() => chrome.alarms.get("dailyScan")))
+    .toBeUndefined();
 });

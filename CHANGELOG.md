@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Daily scan**, off by default, in Settings: Chrome scans both feeds once a day at a time you choose, then shows a notification with how many new posts are waiting (unseen, after your digest filters, one per story), or why the scan could not finish. Clicking the notification opens the digest. Needs Chrome open, the computer awake and X signed in. Adds the `notifications` permission and an extension icon.
+
+- **Group posts on the same story**, on by default, in the digest's Filters: posts that share a link (ignoring tracking parameters), quote the same post or repeat the same text show as one card, with the others folded under "+N similar posts on this story". Seeing the card marks them all seen. Untick it to list every post; Reset these filters turns it back on.
+
 - Clicking the selected author in the authors list again deselects it and shows all authors.
 
 - **Hide short posts**, on by default, in the digest's Filters: posts with fewer than 30 characters or 3 words, not counting links, are left out of the list and of Pick my top 20. Quoted text counts, so a brief comment on a substantial quoted post stays. Untick it to show them; the choice is saved, and Reset these filters turns it back on.

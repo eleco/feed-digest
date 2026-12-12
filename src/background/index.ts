@@ -18,7 +18,17 @@ import {
   request,
   transaction,
   clearDatabase,
+  seenPosts,
 } from "../storage/db";
+import {
+  DAILY_SCAN_ALARM,
+  DAILY_SCAN_KEY,
+  dailyScanMessage,
+  nextDailyScan,
+  readDailyScan,
+} from "../shared/daily-scan";
+import { filterDigest, readDigestFilters } from "../shared/digest-filters";
+import { groupDuplicates } from "../shared/duplicates";
 import { key, settings, secureStorage } from "../storage/settings";
 import { basicDigest } from "../ranking/engine";
 import { HIDE_FEED_IMAGES_CSS } from "../content/adapter";
@@ -78,6 +88,66 @@ async function finish(run: Run, state: Run["state"], reason: string) {
   }
   await chrome.action.setBadgeText({ text: "" });
   await unwatchRun();
+  if (run.scheduled) await notifyDailyScan(run).catch(() => {});
+}
+// New posts from a scheduled scan the reader would see in the digest's New
+// view with their saved filters: unseen, not hidden, one per story.
+async function freshPosts(run: Run) {
+  const seen = await seenPosts();
+  const stored = await chrome.storage.local.get([
+    "digestVisibility",
+    "digestBlacklist",
+  ]);
+  const filters = readDigestFilters(stored.digestVisibility);
+  const blacklist = Array.isArray(stored.digestBlacklist)
+    ? stored.digestBlacklist.filter((w): w is string => typeof w === "string")
+    : [];
+  const posts = (
+    await Promise.all(run.postIds.map((id) => get<Post>("posts", id)))
+  ).filter((post): post is Post => !!post && !seen.has(post.id));
+  const items = filterDigest(
+    posts.map((post) => ({
+      id: post.id,
+      score: 0,
+      takeaway: "",
+      reason: "",
+      flags: [],
+      mode: "basic" as const,
+    })),
+    posts,
+    [],
+    { ...filters, lowScores: false, notUseful: false },
+    blacklist,
+  );
+  const byId = new Map(posts.map((post) => [post.id, post]));
+  return filters.groupSimilar
+    ? groupDuplicates(items, (item) => byId.get(item.id)).items.length
+    : items.length;
+}
+async function notifyDailyScan(run: Run) {
+  const fresh =
+    run.state === "completed" || run.state === "partial"
+      ? await freshPosts(run)
+      : 0;
+  const { title, message } = dailyScanMessage(run.state, fresh, run.reason);
+  await chrome.notifications.create("dailyScan:" + run.id, {
+    type: "basic",
+    iconUrl: chrome.runtime.getURL("icon-128.png"),
+    title,
+    message,
+    priority: 1,
+  });
+}
+// Schedule the next daily scan, or clear it. One alarm at a time, set again
+// after each scan, so the time of day survives daylight saving changes.
+async function scheduleDailyScan() {
+  const daily = readDailyScan(
+    (await chrome.storage.local.get(DAILY_SCAN_KEY))[DAILY_SCAN_KEY],
+  );
+  if (!daily.enabled) return chrome.alarms.clear(DAILY_SCAN_ALARM);
+  await chrome.alarms.create(DAILY_SCAN_ALARM, {
+    when: nextDailyScan(daily.time),
+  });
 }
 async function recover() {
   const run = await current();
@@ -164,7 +234,7 @@ async function openScanWindows(screen?: Area) {
     throw Error("Could not open the scan windows");
   return { monitorTabId, tabId, area: { left, top, width, height } };
 }
-async function start(screen?: Area) {
+async function start(screen?: Area, scheduled = false) {
   await ready;
   await recover();
   await prune();
@@ -199,6 +269,7 @@ async function start(screen?: Area) {
     requests: 0,
     generation: crypto.randomUUID(),
     settings: { ...s, enabled: false },
+    ...(scheduled ? { scheduled: true } : {}),
   };
   await transaction(["meta", "runs"], async (tx) => {
     const pointer = await request<{ runId: string } | undefined>(
@@ -679,6 +750,8 @@ async function message(
       .map((f) => f.reason)
       .join("; ");
     await finish(r, r.reason ? "partial" : "completed", r.reason);
+    // A scheduled scan notifies instead of bringing the digest forward.
+    if (r.scheduled) return;
     await chrome.tabs
       .update(r.monitorTabId!, { active: true })
       .then((monitor) =>
@@ -739,8 +812,14 @@ chrome.tabs.onRemoved.addListener((id) => {
 chrome.alarms.onAlarm.addListener((alarm) => {
   void serial(async () => {
     await ready;
+    if (alarm.name === DAILY_SCAN_ALARM) {
+      await scheduleDailyScan();
+      if (active(await current())) return;
+      await start(undefined, true).catch(() => {});
+      return;
+    }
     if (alarm.name !== "recovery") {
-      // Daily scheduling was removed; clear any alarm left by older versions.
+      // Clear alarms left by older versions, such as the old "daily" one.
       await chrome.alarms.clear(alarm.name);
       return;
     }
@@ -755,7 +834,28 @@ async function housekeeping() {
   await recover();
   if (active(await current())) await watchRun();
   else await unwatchRun();
+  await scheduleDailyScan();
   await prune();
 }
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && DAILY_SCAN_KEY in changes)
+    void serial(scheduleDailyScan);
+});
+chrome.notifications.onClicked.addListener((id) => {
+  if (!id.startsWith("dailyScan:")) return;
+  void (async () => {
+    await chrome.notifications.clear(id);
+    const run = await get<Run>("runs", id.slice("dailyScan:".length));
+    const monitor =
+      run?.monitorTabId !== undefined
+        ? await chrome.tabs.get(run.monitorTabId).catch(() => undefined)
+        : undefined;
+    if (monitor?.id !== undefined) {
+      await chrome.tabs.update(monitor.id, { active: true });
+      await chrome.windows.update(monitor.windowId, { focused: true });
+    } else
+      await chrome.tabs.create({ url: chrome.runtime.getURL("digest.html") });
+  })().catch(() => {});
+});
 chrome.runtime.onInstalled.addListener(() => void serial(housekeeping));
 chrome.runtime.onStartup.addListener(() => void serial(housekeeping));

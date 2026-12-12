@@ -48,6 +48,7 @@ it("combines filters after ordering without excluded posts consuming author or d
       repeatedAuthors: true,
       notUseful: true,
       hideReposts: true,
+      groupSimilar: true,
       hideShort: false,
     }),
   ).toEqual(["3", "4", "5"]);
